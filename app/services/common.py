@@ -27,8 +27,8 @@ MESSAGES = {
 }
 
 
-def error(code: str, message: str | None = None) -> dict:
-    return {"error": {"code": code, "message": message or MESSAGES[code]}}
+def error(code: str, message: str | None = None, **details: str) -> dict:
+    return {"error": {"code": code, "message": message or MESSAGES[code], **details}}
 
 
 def now() -> datetime:

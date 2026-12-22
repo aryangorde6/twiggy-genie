@@ -140,8 +140,11 @@ def test_real_client_safety_and_second_confirmation(live):
             result = await call(client, "place_order", confirmation_id=first)
             assert result["status"] == "needs_second_confirmation" and "order_id" not in result
             await call(client, "place_order", confirmation_id=first, error="CONFIRMATION_USED")
-            final = await call(client, "place_order", confirmation_id=result["second_confirmation_id"])
+            second = result["second_confirmation_id"]
+            final = await call(client, "place_order", confirmation_id=second)
             assert final["status"] == "PLACED" and final["total"] == 2058
+            again = await call(client, "place_order", confirmation_id=second, error="CONFIRMATION_USED")
+            assert again["error"]["order_id"] == final["order_id"]
 
     asyncio.run(run())
 

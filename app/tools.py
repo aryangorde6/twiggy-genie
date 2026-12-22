@@ -265,6 +265,7 @@ class Profile(Model):
 class Error(Model):
     code: str
     message: str
+    order_id: str | None = Field(None, description="Only when a used confirmation already placed this order.")
 
 
 class Refusal(Model):
@@ -338,7 +339,7 @@ def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict, 
             db.info["exclusions"] = exclusions
             data = spec.service(db, user_id, **inputs.model_dump())
             model = Refusal if "error" in data else spec.output
-            return model.model_validate(data).model_dump(mode="json")
+            return model.model_validate(data).model_dump(mode="json", exclude_none=model is Refusal)
     except Exception as exc:
         request_id = uuid4().hex
         logging.getLogger(__name__).error(

@@ -97,7 +97,9 @@ def main() -> None:
         bill = call("preview_order")
         order = call("place_order", confirmation_id=bill.get("confirmation_id"))
         check("the bill's id places the order", order.get("status") == "PLACED", order)
-        refused("place_order", "CONFIRMATION_USED", confirmation_id=bill.get("confirmation_id"))
+        again = call("place_order", confirmation_id=bill.get("confirmation_id")).get("error", {})
+        check("the same yes again orders nothing and names the first order",
+              again.get("code") == "CONFIRMATION_USED" and again.get("order_id") == order.get("order_id"), again)
         tracked = call("track_order", order_id=order.get("order_id"))
         check("the order can be tracked", tracked.get("status") in ("PLACED", "ACCEPTED"), tracked)
         cancelled = call("cancel_order", order_id=order.get("order_id"))

@@ -85,6 +85,23 @@ def preview_order(db: Session, user_id: int) -> dict:
     }
 
 
+def _already_used(db: Session, confirmation: Confirmation) -> dict:
+    """Still a refusal, but it says what the first yes bought.
+
+    An answer can get lost after the order is saved. A caller who only hears "already used" can't
+    tell whether dinner is coming, and may well order it again.
+    """
+    order = db.scalar(select(Order).where(
+        Order.user_id == confirmation.user_id, Order.confirmation_id == confirmation.id))
+    if order is None:
+        return common.error("CONFIRMATION_USED", common.MESSAGES["CONFIRMATION_USED"]
+                            + " Nothing was ordered with it. Preview your cart again.")
+    venue = db.get(Restaurant, order.restaurant_id).name
+    return common.error(
+        "CONFIRMATION_USED", f"{common.MESSAGES['CONFIRMATION_USED']} It placed your order from "
+        f"{venue} for ₹{order.total}. Nothing new was ordered.", order_id=order.id)
+
+
 def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -> dict:
     if not confirmation_id:
         return common.error("CONFIRMATION_REQUIRED")
@@ -96,7 +113,7 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
     if confirmation is None:
         return common.error("CONFIRMATION_INVALID")
     if confirmation.used_at is not None:
-        return common.error("CONFIRMATION_USED")
+        return _already_used(db, confirmation)
     if confirmation.expires_at <= at:
         return common.error("CONFIRMATION_EXPIRED")
 

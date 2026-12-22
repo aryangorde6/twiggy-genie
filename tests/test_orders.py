@@ -76,6 +76,27 @@ def test_confirmation_consumed_price_copied_and_order_private(db, make_user):
     assert track_order(db, uid, oid)["status"] == "PLACED"
 
 
+def test_a_retry_after_a_lost_answer_says_what_the_first_yes_bought(db, make_user):
+    """The order was saved and the answer never arrived. "Already used" alone invites a second dinner."""
+    uid, other = make_user().id, make_user().id
+    key = preview_dosa(db, uid)
+    placed = place_order(db, uid, key)
+    refusal = place_order(db, uid, key)["error"]
+    assert refusal["code"] == "CONFIRMATION_USED" and refusal["order_id"] == placed["order_id"]
+    assert placed["restaurant_name"] in refusal["message"] and "₹343" in refusal["message"]
+    assert "order_id" not in place_order(db, other, key)["error"]
+    assert count_orders(db, uid) == 1
+
+
+def test_a_used_first_yes_says_that_nothing_was_ordered(db, make_user):
+    uid = make_user(budget=100).id
+    key = preview_dosa(db, uid)
+    assert place_order(db, uid, key)["status"] == "needs_second_confirmation"
+    refusal = place_order(db, uid, key)["error"]
+    assert refusal["code"] == "CONFIRMATION_USED" and "order_id" not in refusal
+    assert "nothing was ordered" in refusal["message"].casefold()
+
+
 @pytest.mark.parametrize("change", ["quantity", "clear", "rebuild", "price", "address"])
 def test_stale_confirmation(db, make_user, change):
     user = make_user()
