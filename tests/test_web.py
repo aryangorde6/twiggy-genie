@@ -53,6 +53,12 @@ def test_restaurant_text_can_never_become_html(script):
                          r"localStorage|DOMParser", script.read_text())
 
 
+def test_buttons_on_the_attack_page_wait_for_their_script():
+    """Before the script has loaded a press would do nothing, or reload the page."""
+    buttons = re.findall(r"<button[^>]*>", PAGES["/break/"].read_text(encoding="utf-8"))
+    assert buttons and all(" disabled" in button for button in buttons)
+
+
 def test_the_page_knows_every_tool_allergen_and_city():
     trace, words, fields = ((WEB / "js" / name).read_text() for name in ("trace.js", "dom.js", "fields.js"))
     assert all(f"  {tool}: [" in trace for tool in TOOLS)

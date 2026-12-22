@@ -142,3 +142,6 @@ onSubmit(own, async (data) => {
   answer.textContent = JSON.stringify(await call(mine, data.get("tool"), args), null, 2);
   answer.hidden = false;
 });
+
+// Until this line a press would do nothing, so the page starts with its buttons off.
+document.querySelectorAll("main button").forEach((button) => { button.disabled = false; });

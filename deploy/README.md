@@ -21,7 +21,7 @@ aws cloudformation deploy --stack-name twiggy-genie --template-file deploy/serve
 aws cloudformation describe-stacks --stack-name twiggy-genie --query 'Stacks[0].Outputs'
 ```
 
-Point a DNS A record at `PublicIp`. Caddy gets the certificate once the name resolves.
+Point a DNS A record at `PublicIp` before the first release, and Caddy gets the certificate by itself. If the name came later, Caddy tries again within ten minutes or so. Restarting the `web` container makes it try at once.
 
 ## Each release
 
