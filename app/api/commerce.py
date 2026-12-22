@@ -42,7 +42,7 @@ def _run(request: Request, uid: int, tool: str, **arguments):
 class Quantity(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    quantity: int = Field(ge=0, le=20, description="0 removes the item.")
+    quantity: int = Field(ge=0, le=20, strict=True, description="0 removes the item.")
 
 
 class Confirmation(BaseModel):
@@ -121,9 +121,9 @@ def follow(order_id: str, request: Request, uid: Shopper):
         if not auth.allow_request(db, str(uid), "follow", 30):
             raise HTTPException(429, "Too many tracking requests. Try again in a minute.",
                                 headers={"Retry-After": "60"})
-        found = order_service.track_order(db, uid, order_id)
-    if "error" in found:
-        return JSONResponse(found, status_code=404)
+    found = _run(request, uid, "track_order", order_id=order_id)
+    if isinstance(found, JSONResponse):
+        return found
 
     def look() -> tuple[dict, float | None]:
         with sessions() as db:

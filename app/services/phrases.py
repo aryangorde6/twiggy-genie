@@ -83,6 +83,8 @@ def _before(said: list[str]) -> tuple[int, set[str]]:
 
 
 def parse(text: str) -> Phrases:
+    # Runs of spaces would make the patterns below slow, so collapse them first.
+    text = " ; ".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text.casefold().replace("’", "'"))
     text = re.sub(r"\b(?:in |within )?half an hour\b", " in 30 minutes ", text)
     text = re.sub(r"\b(?:in|within) (?:an|one|1) hour\b", " in 60 minutes ", text)

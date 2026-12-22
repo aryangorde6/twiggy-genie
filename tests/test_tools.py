@@ -74,3 +74,19 @@ def test_loose_booleans_and_ratings():
     for bad in ({"veg_only": "maybe"}, {"min_rating": "high"}):
         with pytest.raises(ValueError):
             Search.model_validate(bad)
+
+
+def test_huge_input_is_refused_and_long_messages_stay_fast():
+    from time import perf_counter
+
+    from app.agent.preferences import exclusions, mentions_allergies
+    from app.services.phrases import parse
+
+    for name, field in (("search_restaurants", "query"), ("add_to_cart", "dish_id"), ("track_order", "order_id")):
+        result = call_tool(None, 1, name, {field: "x" * 501})
+        assert result["error"]["code"] == "INVALID_INPUT"
+    start = perf_counter()
+    for text in (" " * 4000, "\n" * 4000, "no a " * 800, "i have a " * 440, "nut and " * 500):
+        for read in (parse, exclusions, mentions_allergies):
+            read(text)
+    assert perf_counter() - start < 2

@@ -82,7 +82,7 @@ def reply(genie, profile: dict):
         yield from genie.say("Kya khana hai — kuch spicy, mild ya meetha?" if hindi else
                              "What are you in the mood for: something spicy, mild or sweet?")
         return
-    result = yield from genie.tool("search_restaurants", query=message, limit=5)
+    result = yield from genie.tool("search_restaurants", query=message[:500], limit=5)
     if "error" in result:
         yield from genie.say(result["error"]["message"])
         return

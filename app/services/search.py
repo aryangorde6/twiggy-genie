@@ -240,7 +240,7 @@ def search_restaurants(
     if partial:
         found = {word for dish, _ in matches
                  for word in (*words(dish.name), *words(candidates[dish.restaurant_id].cuisine))}
-        missing = ", ".join(sorted(terms - found)) or "every word together"
+        missing = ", ".join(sorted(terms - found)[:5]) or "every word together"
         note = f"No dish in {user.city} matched {missing}. These are the closest matches."
     alternatives = []
     if not ranked:

@@ -3,7 +3,7 @@ import json
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import auth
 from app.agent import policy, store
@@ -17,7 +17,12 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     chat_id: str | None = Field(None, min_length=1, max_length=64)
-    message: str = Field(min_length=1, max_length=4000)
+    message: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("chat_id", "message")
+    @classmethod
+    def without_nulls(cls, value: str | None) -> str | None:
+        return value and value.replace("\x00", "")
 
 
 def _stream(genie: Genie):

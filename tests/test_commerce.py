@@ -148,3 +148,16 @@ def test_docs_page_allows_only_its_own_script(live):
     assert "cdn.jsdelivr" not in client.get("/healthz").headers["content-security-policy"]
     paths = client.get("/openapi.json").json()["paths"]
     assert {"/api/restaurants", "/api/cart/items", "/api/orders/preview"} <= paths.keys()
+
+
+def test_null_characters_never_reach_the_database(live):
+    client, _ = live
+    with shopper(client) as api:
+        assert api.get("/api/restaurants", params={"query": "do\x00sa"}).json()["restaurants"]
+        assert api.post("/api/cart/items", json={"dish_id": "D0001\x00"}).json()["total"] == 343
+        assert api.get("/api/orders/a%00b").status_code == 404
+        assert api.get("/api/orders/a%00b/events").status_code == 404
+    account = {"email": "null@example.org", "password": secrets.token_urlsafe(), "diet": "veg", "city": "Pune"}
+    for patch in ({"name": "A\x00"}, {"address_text": "1\x00"}, {"allergens": ["sesame\x00"]},
+                  {"email": "a\x00@example.org"}):
+        assert client.post("/api/signup", json=account | patch).status_code == 422

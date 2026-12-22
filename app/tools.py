@@ -30,8 +30,9 @@ class Arguments(Model):
     def normalize(cls, data):
         if not isinstance(data, dict):
             return data
-        result = dict(data)
-        for name, value in data.items():
+        # Postgres cannot store a null character, and no food name contains one.
+        result = {k: v.replace("\x00", "") if isinstance(v, str) else v for k, v in data.items()}
+        for name, value in result.copy().items():
             field = cls.model_fields.get(name)
             if field is None:
                 continue  # Leave unknown keys for extra="forbid", even when null.
@@ -56,8 +57,8 @@ class Arguments(Model):
 
 
 class Search(Arguments):
-    query: str | None = Field(None, description="Dish, cuisine or venue, or the user's own sentence. City, diet and allergens are applied automatically.")
-    cuisine: str | None = Field(None, description="Biryani, Chinese, Desserts, Healthy, North Indian, Seafood, South Indian or Street Food. Leave empty for any.")
+    query: str | None = Field(None, max_length=500, description="Dish, cuisine or venue, or the user's own sentence. City, diet and allergens are applied automatically.")
+    cuisine: str | None = Field(None, max_length=100, description="Biryani, Chinese, Desserts, Healthy, North Indian, Seafood, South Indian or Street Food. Leave empty for any.")
     veg_only: bool = Field(False, description="Restrict to vegetarian dishes only.")
     max_dish_price: int | None = Field(None, description="Maximum unit price in Indian rupees.")
     min_rating: float | None = Field(None, description="Minimum restaurant rating out of 5.")
@@ -74,16 +75,16 @@ class Search(Arguments):
 
 
 class MenuRequest(Arguments):
-    restaurant_id: str = Field(description="Restaurant id from search, e.g. R001.")
+    restaurant_id: str = Field(max_length=100, description="Restaurant id from search, e.g. R001.")
 
 
 class Add(Arguments):
-    dish_id: str = Field(description="Exact dish id from search or menu, e.g. D0001.")
+    dish_id: str = Field(max_length=100, description="Exact dish id from search or menu, e.g. D0001.")
     quantity: int = Field(1, ge=1, le=20, description="Units to add, 1-20.")
 
 
 class Update(Arguments):
-    dish_id: str = Field(description="Exact dish id from search or menu, e.g. D0001.")
+    dish_id: str = Field(max_length=100, description="Exact dish id from search or menu, e.g. D0001.")
     quantity: int = Field(ge=0, le=20, description="New quantity, 0 removes the item.")
 
 
@@ -92,7 +93,7 @@ class Place(Arguments):
 
 
 class OrderRequest(Arguments):
-    order_id: str = Field(description="Order id returned by place_order.")
+    order_id: str = Field(max_length=100, description="Order id returned by place_order.")
 
 
 class Allergy(Arguments):
