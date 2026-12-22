@@ -14,7 +14,8 @@ _WEAK_YES = re.compile(
 )
 _HINGLISH = re.compile(
     r"\b(?:haan|han|ji|kuch|mujhe|chahiye|nahi|nhi|bina|karo|batao|kar do|theek|kya|"
-    r"mungfali|moongphali|doodh|kaju|bhai|yaar|hai|mein|aur|do na)\b|[\u0900-\u097f]", re.I,
+    r"mungfali|moongphali|doodh|kaju|bhai|yaar|hai|mein|aur|do na|mera|meri|wal[aei]|dikhao|"
+    r"pehl[aei]|bagair|teekh[aei]|meetha)\b|[\u0900-\u097f]", re.I,
 )
 _SECRET = re.compile(r"(?<![\w-])[\w-]{43}(?![\w-])", re.ASCII)
 
@@ -48,16 +49,17 @@ def wants_bill(text: str) -> bool:
     return bool(_ASKS_BILL.fullmatch(" ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())))
 
 
-_PLACES = {"first": 1, "1st": 1, "pehla": 1, "pehle": 1, "1": 1, "second": 2, "2nd": 2, "dusra": 2,
-           "doosra": 2, "2": 2, "third": 3, "3rd": 3, "teesra": 3, "3": 3}
+_PLACES = {"first": 1, "1st": 1, "pehla": 1, "pehle": 1, "pehli": 1, "1": 1, "second": 2, "2nd": 2,
+           "dusra": 2, "dusri": 2, "doosra": 2, "doosri": 2, "2": 2, "third": 3, "3rd": 3, "teesra": 3,
+           "teesri": 3, "3": 3}
 _AMOUNTS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ek": 1, "do": 2, "teen": 3}
 _PICK = re.compile(
     r"(?:(?:please|ok|okay|yes|haan|great|cool|i ll|i will|i want|i d like|let s|can i|can you|could you) )*"
     r"(?:(?:add|order|get|take|have|pick|choose|go with|give me) )?"
     r"(?:(?P<amount>\d{1,2}|" + "|".join(_AMOUNTS) + r") (?:of|x) )?(?:the )?"
-    r"(?P<place>[1-3]|(?:option|number|no|dish) [1-3]|(?:first|second|third|1st|2nd|3rd|pehl[ae]|d[ou]{1,2}sra|teesra)"
-    r"(?: (?:one|option|dish|wal[ae]|waal[ae]))?)"
-    r"(?: to (?:my |the )?cart)?(?: (?:please|pls|ji|bhai|yaar|dedo|de do|add kar ?do|kar ?do|chahiye))*"
+    r"(?P<place>[1-3]|(?:option|number|no|dish) [1-3]|(?:first|second|third|1st|2nd|3rd|pehl[aei]|(?:du|doo)sr[ai]|teesr[ai])"
+    r"(?: (?:one|option|dish|wa{1,2}l[aei]))?)"
+    r"(?: to (?:my |the )?cart)?(?: (?:please|pls|ji|bhai|yaar|dedo|de do|add karo|add kar ?do|kar ?do|chahiye))*"
     r"(?: and (?:show|give)(?: me)? (?:my |the )?(?:preview|bill|total)| and check ?out)?"
 )
 

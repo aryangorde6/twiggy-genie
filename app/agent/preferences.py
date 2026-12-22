@@ -34,6 +34,7 @@ _CANNOT_EAT = re.compile(
     r"\b(?:can't|cant|cannot|can not|unable to|not able to|not allowed to|shouldn't) "
     r"(?:eat|have|take|tolerate|digest) (.+)"
 )
+_NOT_EATEN = re.compile(r"^(.+?) nahi (?:kha|khaa|pi|pee) (?:sak|pa|paa)(?:ta|ti|te)\b")
 _NEGATED = re.compile(
     r"\b(?:no|not|never|without|dont|[a-z]+n't)\b(?: (?!and\b|so\b|as\b|because\b|since\b|aur\b)"
     r"[\w'-]+){0,6} ?$"
@@ -41,6 +42,7 @@ _NEGATED = re.compile(
 _NOT_A_FOOD = frozenset("""
     a an any anything the i i'm im am is are my me have has no none nothing not of to food foods some
     severe serious mild bad known other much too very really also nut-free certain nahi koi se ko hai
+    main mein mujhe mera meri mere
 """.split())
 _FOR_NOW = re.compile(r"\b(?:today|tonight|aaj|right now|this time|for now)\b")
 _FACT = re.compile(r"\b(?:there(?:'s| is| are| was)|it has|has|have|had|got) no\b")
@@ -86,10 +88,12 @@ def _allergies(clause: str) -> set[str]:
     for match in _CONDITION.finditer(clause):
         before = clause[:match.end(1)]
         if not _NEGATED.search(before[:before.rfind(" ") + 1]):
-            words = match[1].split()
+            words = [word for word in match[1].split() if word not in ("se", "ki")]
+            # "Til aur rai se allergy" names two. In front of them can be anything.
+            named = {word for n, word in enumerate(words, 1) if n == len(words) or words[n] in ("aur", "and")}
             known = _listed(match[1], known_only=True)
-            result |= known or _listed(words[-1])
-    if match := _CANNOT_EAT.search(clause):
+            result |= known | (set() if known and len(named) < 2 else set().union(*map(_listed, named)))
+    if match := _CANNOT_EAT.search(clause) or _NOT_EATEN.search(clause):
         result |= _listed(match[1], known_only=True)
     if re.search(r"\bco?eliac\b", clause) and not _NEGATED.search(clause[:clause.find("eliac")]):
         result.add("gluten")

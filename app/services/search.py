@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.guardrails import avoided, normalize_allergens, words
+from app.hindi import to_latin
 from app.models import Dish, Restaurant, User
 from app.services import common
 from app.services.menu import dish_info, restaurant_info
@@ -20,6 +21,8 @@ FILLERS = set("""
     minute min fast quick soon light nice good best tasty great any anything all else more too very
     thoda town place near nearby around office home party friend family team everyone dish item option suggest recommend whatever they there half full plate allergic allergy hungry
     kuch mujhe chahiye chaiye khana khane mein me ka ki ke hai ho do dedo karo batao accha acha aur ya
+    se ko koi bhi hun hoon main mera meri mere beti beta wala wali wale isme kya de dena dijiye dikhao lao
+    dalna daalna dalo khata khati khate khaate sakta sakti sakte cheez mat nahi nhi
 """.split())
 _MODIFIERS = {"veg", "vegetarian", "vegan", "eggless", "nonveg", "jain", "mild", "spicy"}
 _SWEET = {"sweet", "meetha", "mitha", "mithai"}
@@ -53,7 +56,7 @@ def _correct(terms: set[str], vocabulary: set[str]) -> set[str]:
 
 def _read(query: str) -> Query:
     text = re.sub(r"\bnon[\s_-]*veg(?:etarian)?\b", "nonveg", query.casefold())
-    text = re.sub(r"\b(?:teekha|tikha|teekhi|chatpata|masaledar)\b", "spicy", text)
+    text = re.sub(r"\b(?:teekh[aei]|tikh[aei]|chatpat[aei]|masaledar)\b", "spicy", text)
     text = re.sub(r"\b(?:less|not|nothing|non|kam)(?: too| very| so)?[\s_-]+spicy\b", "mild", text)
     phrases = parse(text)
     found = {"dessert" if word in _SWEET else word for word in words(phrases.rest)
@@ -146,7 +149,7 @@ def search_restaurants(
 ) -> dict:
     user = common.load_user(db, user_id)
     at = common.now()
-    query = (query or "").strip()
+    query, cuisine = to_latin(query or "").strip(), cuisine and to_latin(cuisine)
     read = _read(query)
     modifiers = read.modifiers
     # Saved allergies are counted below, so the reply can say how many dishes they ruled out.

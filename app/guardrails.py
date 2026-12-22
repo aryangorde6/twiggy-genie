@@ -4,6 +4,8 @@ import re
 from collections.abc import Iterable
 from datetime import datetime, time, timedelta, timezone
 
+from app.hindi import to_latin
+
 IST = timezone(timedelta(hours=5, minutes=30))
 KNOWN_ALLERGENS = frozenset({"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"})
 SYNONYMS = {
@@ -14,18 +16,18 @@ SYNONYMS = {
 }
 for canonical, aliases in {
     "peanut": ["peanut", "groundnut", "ground nut", "peanut butter", "moongphali", "mungfali",
-               "moong phali", "mungphali", "moong fali", "singdana", "shengdana", "monkey nut",
+               "moong phali", "mungphali", "moong fali", "moongfali", "singdana", "shengdana", "monkey nut",
                "verkadalai", "arachis"],
     "tree_nut": ["tree nut", "cashew", "almond", "walnut", "pistachio", "hazelnut",
                  "kaju", "badam", "pista", "akhrot"],
     "dairy": ["milk", "lactose", "cheese", "paneer", "butter", "ghee", "cream", "curd",
               "milk product", "dairy product", "lactose intolerant", "doodh", "dahi", "yogurt",
-              "whey", "casein"],
+              "whey", "casein", "makhan", "malai"],
     "gluten": ["wheat", "maida", "atta", "wheat flour", "suji", "rava", "semolina", "barley",
-               "celiac", "coeliac"],
-    "soy": ["soya", "soybean", "soy bean", "soy sauce", "tofu"],
-    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shell fish", "jhinga", "crustacean"],
-    "egg": ["egg", "anda", "mayonnaise"],
+               "celiac", "coeliac", "gehun", "gehu"],
+    "soy": ["soya", "soybean", "soy bean", "soy sauce", "tofu", "soyabean", "soya bean"],
+    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shell fish", "jhinga", "jhinge", "crustacean"],
+    "egg": ["egg", "anda", "ande", "mayonnaise"],
 }.items():
     for alias in aliases:
         SYNONYMS[alias] = SYNONYMS[alias + "s"] = (canonical,)
@@ -72,7 +74,7 @@ def allergen_conflicts(
 def normalize_allergens(allergens: Iterable[str]) -> list[str]:
     result = set()
     for value in allergens:
-        name = re.sub(r"[\s_-]+", " ", value.casefold()).strip()
+        name = re.sub(r"[\s_-]+", " ", to_latin(value).casefold()).strip()
         if name:
             matches = _ALLERGY.findall(name)
             if not matches:

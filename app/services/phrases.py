@@ -17,11 +17,18 @@ _LEAVE_OUT = re.compile(
     r"(?:don't|dont|do not) (?:want|add|include|put|like|eat|give me)|"
     r"(?:can't|cant|cannot|can not) (?:eat|have|take))\b"
 )
+# Hindi names the food first: "mungfali ke bina", "doodh se allergy hai". Both mean "mungfali nahi".
+_NOT_THAT = re.compile(
+    r"\bke (?:bina|bagair|bagher|alava|alawa|siva|sivay)\b|"
+    r"\bse (?:\w+ )?(?:allergy|allergic|allergies|problem|dikkat)(?: hai| hun| hoon)?\b(?! (?:nahi|nhi)\b)")
+_NO_ALLERGY = re.compile(r"\b(?:koi |[\w-]+ se )?(?:allergy|allergic) (?:nahi|nhi)(?: hai| hun| hoon)?\b")
+# "Doodh wali cheez" is anything with milk in it.
+_THING_WITH = re.compile(r"\bwa*l[aei] (?:cheez\w*|chiz\w*|dish|khana|item)\b")
 # These words start a new thought, so whatever follows them is wanted again.
 _RESUME = frozenset("""
     but with please want order under below above for suggest find give show get make today tonight
     i im i'm my me we that which who in within if so because instead a an one some then just only
-    chahiye karo hai
+    chahiye karo hai ke ka ki wala wali wale
 """.split())
 _JOINERS = frozenset({"and", "or", "aur", "ya", "nor", "&"})
 
@@ -35,8 +42,16 @@ _PRICE = (
     re.compile(r"\b(?:under|below|less than|within|up ?to|max(?:imum)?|at most|no more than|"
                r"not more than|budget(?: is| of)?)\s*" + _MONEY + r"(\d{2,6})(?!\d|" + _MINUTES + ")"),
     re.compile(_MONEY + r"\b(\d{2,6})\s*(?:rs|rupees|rupaye|rupay)?\s*"
-               r"(?:se kam|ke andar|ke neeche|tak|or less|max)\b"),
+               r"(?:se kam|ke (?:andar|neeche|niche|under)|tak|or less|max)\b"),
 )
+# Speech arrives as "three hundred" or "teen sau" as often as "300".
+_ONES = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+         "nine": 9, "ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6,
+         "saat": 7, "aath": 8, "nau": 9, "dedh": 1.5, "dhai": 2.5}
+_TENS = {"fifty": 50, "pachaas": 50, "pachas": 50}
+_HUNDREDS = {"hundred": 100, "sau": 100, "thousand": 1000, "hazaar": 1000, "hazar": 1000}
+_SPOKEN = re.compile(rf"\b(?:(?P<half>saadhe|sadhe) )?(?:(?P<ones>{'|'.join(_ONES)}) )?"
+                     rf"(?P<unit>{'|'.join(_HUNDREDS)})(?: (?:and )?(?P<tens>{'|'.join(_TENS)}))?\b")
 
 
 @dataclass(frozen=True)
@@ -45,6 +60,11 @@ class Phrases:
     left_out: frozenset[str]
     max_price: int | None
     max_eta: int | None
+
+
+def _number(spoken: re.Match) -> str:
+    ones = _ONES.get(spoken["ones"], 1) + (0.5 if spoken["half"] else 0)
+    return str(int(ones * _HUNDREDS[spoken["unit"]] + _TENS.get(spoken["tens"], 0)))
 
 
 def _limit(patterns, text: str) -> tuple[int | None, str]:
@@ -86,8 +106,10 @@ def parse(text: str) -> Phrases:
     # Runs of spaces would make the patterns below slow, so collapse them first.
     text = " ; ".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text.casefold().replace("’", "'"))
-    text = re.sub(r"\b(?:in |within )?half an hour\b", " in 30 minutes ", text)
-    text = re.sub(r"\b(?:in|within) (?:an|one|1) hour\b", " in 60 minutes ", text)
+    text = _SPOKEN.sub(_number, text)
+    text = re.sub(r"\b(?:in |within )?half an hour\b|\baadhe ghante (?:mein|me|tak|ke andar)\b", " in 30 minutes ", text)
+    text = re.sub(r"\b(?:in|within) (?:an|one|1) hour\b|\bek ghante (?:mein|me|tak|ke andar)\b", " in 60 minutes ", text)
+    text = _NOT_THAT.sub(" nahi ", _NO_ALLERGY.sub(" ; ", _THING_WITH.sub(" ", text)))
     max_eta, text = _limit(_ETA, text)
     max_price, text = _limit(_PRICE, text)
     text = _LEAVE_OUT.sub(" no ", text)

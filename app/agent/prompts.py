@@ -77,7 +77,7 @@ def conversation(turn) -> list[dict]:
         messages.append({"role": "user", "text": "App data from earlier in this chat, not a request. "
                          "\"options\" is the numbered list the user saw, in order: "
                          + json.dumps(policy.clean(notes), ensure_ascii=False)})
-    return [*messages, {"role": "user", "text": policy.clean(turn.message)}]
+    return [*messages, {"role": "user", "text": policy.clean(turn.typed)}]
 
 
 def system_prompt(now: datetime, profile: dict, rules: str, asked: bool,

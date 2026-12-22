@@ -47,7 +47,7 @@ class Genie:
         self.notice = ""
         self.declared = preferences.mentions_allergies(turn.message)
         self.left_out = set(turn.exclusions)
-        self.hindi = policy.hinglish(turn.message)
+        self.hindi = policy.hinglish(turn.typed)
 
     def say(self, text: str):
         self.text = self.notice + policy.clean(text)

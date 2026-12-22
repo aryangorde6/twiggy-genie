@@ -13,8 +13,8 @@ from app.services.phrases import parse
 from app.services.search import undecided
 
 _NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ek": 1, "do": 2, "teen": 3}
-_ORDINALS = {"first": 1, "1st": 1, "pehla": 1, "second": 2, "2nd": 2, "dusra": 2, "third": 3,
-             "3rd": 3, "teesra": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5}
+_ORDINALS = {"first": 1, "1st": 1, "pehla": 1, "pehli": 1, "second": 2, "2nd": 2, "dusra": 2, "dusri": 2,
+             "third": 3, "3rd": 3, "teesra": 3, "teesri": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5}
 
 
 def _amount(message: str) -> int:

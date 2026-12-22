@@ -13,6 +13,7 @@ from app.agent import policy
 from app.agent.preferences import exclusions, fine_again
 from app.auth import allow_request
 from app.guardrails import IST, KNOWN_ALLERGENS, words
+from app.hindi import to_latin
 from app.models import Chat, DailyCalls, Message
 from app.services import common
 from app.services.search import food_words
@@ -35,7 +36,8 @@ class Turn:
     user_id: int
     chat_id: str
     turn_id: str
-    message: str
+    typed: str
+    message: str  # The same words in Latin letters. Every rule reads this one.
     history: list[dict]
     asked: bool
     previous_preview: str | None
@@ -65,7 +67,8 @@ def _left_out(db: Session, chat: Chat, message: str) -> list[str]:
 
 
 def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
-               message: str, per_minute: int, visitor: str | None = None) -> Turn:
+               typed: str, per_minute: int, visitor: str | None = None) -> Turn:
+    message = to_latin(typed)
     with sessions.begin() as db:
         if not allow_request(db, str(uid), "chat", per_minute):
             raise ChatError(429, "Chat limit reached. Try again in a minute.")
@@ -82,13 +85,13 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
         if chat.active_turn and chat.lease_until > now:
             raise ChatError(409, "This chat is still answering your previous message.")
         chat.exclusions = _left_out(db, chat, message)
-        turn = Turn(uid, chat.id, uuid4().hex, message, history(db, uid, chat.id, 16),
+        turn = Turn(uid, chat.id, uuid4().hex, typed, message, history(db, uid, chat.id, 16),
                     chat.asked, chat.pending_id, frozenset(chat.exclusions), visitor)
         # Every new user turn consumes the opportunity to approve the last preview.
         chat.pending_id = None
         chat.active_turn = turn.turn_id
         chat.lease_until = now + timedelta(seconds=90)
-        db.add(Message(user_id=uid, chat_id=chat.id, role="user", text=message, created_at=now))
+        db.add(Message(user_id=uid, chat_id=chat.id, role="user", text=typed, created_at=now))
         return turn
 
 
@@ -101,7 +104,7 @@ def finish_turn(sessions: sessionmaker, turn: Turn, text: str, details: dict,
             return
         if not text.strip():
             order = details.get("order_status")
-            text = (policy.status_sentence(order, policy.hinglish(turn.message)) if order else
+            text = (policy.status_sentence(order, policy.hinglish(turn.typed)) if order else
                     "The reply was interrupted. Check your cart before continuing.")
         chat.active_turn = chat.lease_until = None
         chat.asked = asked
