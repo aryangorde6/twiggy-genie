@@ -218,3 +218,15 @@ def cancel_order(db: Session, user_id: int, order_id: str) -> dict:
     db.add(OrderEvent(user_id=user_id, order_id=order.id, status="CANCELLED", at=at))
     db.flush()
     return _order_details(db, order, at)
+
+
+def recent_orders(db: Session, user_id: int) -> list[dict]:
+    latest = db.execute(
+        select(Order, Restaurant.name).join(Restaurant, Order.restaurant_id == Restaurant.id)
+        .where(Order.user_id == user_id).order_by(Order.placed_at.desc()).limit(5)
+    )
+    at = common.now()
+    return [
+        {"order_id": order.id, "restaurant_name": name, "status": _tracking(order, at)["status"]}
+        for order, name in latest
+    ]

@@ -265,3 +265,25 @@ def test_answers_survive_repeated_questions_and_offers_are_not_clarifications(se
     assert "Shall I add" in data(offer, "text")[0]["text"]
     with sessions() as db:
         assert not db.get(Chat, (1, cid)).asked
+
+
+@pytest.mark.parametrize("claim", ["I've ordered it for you", "Ordered! Enjoy your meal",
+                                   "Your biryani is being prepared", "Ho gaya! 30 minute mein aa jayega"])
+def test_unverified_order_language(sessions, claim):
+    _, result = run(sessions, ScriptedModel([Reply(text=claim)]), "what happened?")
+    assert data(result, "guardrail")[0]["code"] == "UNVERIFIED_STATUS"
+    assert not data(result, "order_status")
+
+
+def test_negated_status_and_verified_tracking_in_a_new_chat(sessions):
+    _, reply = run(sessions, ScriptedModel([Reply(text="Your order is not placed yet.")]), "status")
+    assert data(reply, "text")[0]["text"] == "Your order is not placed yet."
+    cid = prepare(sessions)
+    _, placed = run(sessions, ScriptedModel([]), "yes", cid)
+    oid = data(placed, "order_status")[0]["order_id"]
+    model = ScriptedModel([Reply(tool="track_order", arguments={"order_id": oid}),
+                           Reply(text="Your order will arrive in 999 minutes.")])
+    _, tracked = run(sessions, model, "where is my order?")
+    assert data(tracked, "order_status")[0]["order_id"] == oid
+    assert "40" in data(tracked, "text")[-1]["text"] and "999" not in repr(tracked)
+    assert oid in repr(model.requests[0])

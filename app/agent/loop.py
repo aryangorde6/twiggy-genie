@@ -267,8 +267,14 @@ class Genie:
                 if policy.claims_placement(text) or not text:
                     yield event("guardrail", code="UNVERIFIED_STATUS",
                                 message="Only the ordering service can confirm an order.")
-                    yield from self.say("Status ke liye order tracking dekhein." if self.hindi else
-                                        "Check order tracking for a verified status.")
+                    if profile["recent_orders"]:
+                        latest = profile["recent_orders"][0]
+                        tracked = yield from self._tool("track_order", order_id=latest["order_id"])
+                        if "status" in tracked:
+                            yield from self.say(policy.status_sentence(tracked, self.hindi))
+                            return
+                    yield from self.say("Koi order nahi mila." if self.hindi else
+                                        "I couldn't verify an order. Please review your cart.")
                     return
                 if "?" in text:
                     text = text.split("?", 1)[0] + "?"
@@ -292,6 +298,9 @@ class Genie:
             name = reply.tool
             args = policy.clean(reply.arguments)
             result = yield from self._tool(name, **args)
+            if name in {"track_order", "cancel_order"} and "order_id" in result:
+                yield from self.say(policy.status_sentence(result, self.hindi))
+                return
             if name == "place_order":
                 yield from self.say("Pehle preview dekh kar haan bolein." if self.hindi else
                                     "Please review a cart preview and say yes before placing an order.")

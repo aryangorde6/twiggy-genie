@@ -73,10 +73,21 @@ def flagged(value) -> bool:
 
 
 def claims_placement(text: str) -> bool:
+    text = re.sub(r"\b(?:not|never|isn.t|wasn.t|hasn.t|haven.t|didn.t)\s+(?:been )?"
+                  r"(?:placed|confirmed|ordered|submitted|being prepared)\b", "", text, flags=re.I)
     words = re.sub(r"[\W_]+", " ", text.casefold())
     return bool(re.search(
-        r"\b(?:order\b.{0,40}\b(?:placed|confirmed|booked|accepted|sent|submitted|successful|"
+        r"\b(?:ordered|being prepared|ho gaya|aa jayega|out for delivery|order\b.{0,40}\b(?:placed|confirmed|booked|accepted|sent|submitted|successful|"
         r"ho gaya|kar diya|lag gaya|place ho|ho chuka|gone through|on the way|out for delivery)|"
         r"(?:placed|confirmed|booked|submitted|sent)\b.{0,35}"
         r"\border|(?:placed|confirmed|booked|submitted) it)\b", words,
     ))
+
+def status_sentence(order: dict, hindi: bool) -> str:
+    status = order["status"].replace("_", " ").lower()
+    venue = order["restaurant_name"]
+    text = f"{venue} ka order {status} hai." if hindi else f"Your order from {venue} is {status}."
+    if order["minutes_left"]:
+        left = order["minutes_left"]
+        text += f" Lagbhag {left} minute baaki hain." if hindi else f" About {left} minutes left."
+    return text

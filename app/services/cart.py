@@ -27,14 +27,16 @@ def _profile(user: User) -> dict:
 
 
 def get_my_profile(db: Session, user_id: int) -> dict:
-    return _profile(common.load_user(db, user_id))
+    from app.services.orders import recent_orders
+
+    return {**_profile(common.load_user(db, user_id)), "recent_orders": recent_orders(db, user_id)}
 
 
 def add_allergy(db: Session, user_id: int, allergen: str) -> dict:
     user = common.load_user(db, user_id, lock=True)
     user.allergens = normalize_allergens([*user.allergens, allergen])
     db.flush()
-    return _profile(user)
+    return get_my_profile(db, user_id)
 
 
 @dataclass

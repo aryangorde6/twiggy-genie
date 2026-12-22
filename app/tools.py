@@ -217,7 +217,14 @@ class Placed(RootModel[Order | SecondConfirmation]):
     model_config = ConfigDict(json_schema_extra={"type": "object"})
 
 
+class RecentOrder(Model):
+    order_id: str
+    restaurant_name: str
+    status: str
+
+
 class Profile(Model):
+    recent_orders: list[RecentOrder]
     name: str | None
     city: str
     address_text: str
