@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 from fastapi import APIRouter, HTTPException, Request
@@ -28,6 +29,23 @@ def _stream(genie: Genie):
         yield f"event: {event['event']}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+class ChatResponse(StreamingResponse):
+    def __init__(self, genie: Genie):
+        self.genie = genie
+        super().__init__(
+            _stream(genie), media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # The request owns cleanup, even when streaming stopped between events.
+            if not self.genie.finished:
+                await asyncio.shield(asyncio.to_thread(self.genie.finish))
+
+
 @router.post("/chat")
 def chat(body: ChatRequest, request: Request, uid: CurrentUser):
     state = request.app.state
@@ -39,10 +57,7 @@ def chat(body: ChatRequest, request: Request, uid: CurrentUser):
     except store.ChatError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     genie = Genie(state.sessions, state.model, state.settings, turn, state.rules)
-    return StreamingResponse(
-        _stream(genie), media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-    )
+    return ChatResponse(genie)
 
 
 @router.get("/chat/{chat_id}")

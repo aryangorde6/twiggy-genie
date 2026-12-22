@@ -31,6 +31,7 @@ class Genie:
         self.sessions, self.model, self.settings = sessions, model, settings
         self.turn, self.rules = turn, rules
         self.calls = self.attempts = self.input_tokens = self.output_tokens = 0
+        self.finished = False
         self.pending = None
         self.asked = False
         self.text = ""
@@ -330,6 +331,10 @@ class Genie:
             )
             self.text = "I couldn't complete this request. Please check your cart and orders."
             yield event("error", code="CHAT_ERROR", message=self.text)
-        finally:
-            store.finish_turn(self.sessions, self.turn, self.text, self.details, self.pending, self.asked)
+        self.finish()
         yield event("done", **self._usage())
+
+    def finish(self):
+        if not self.finished:
+            store.finish_turn(self.sessions, self.turn, self.text, self.details, self.pending, self.asked)
+            self.finished = True

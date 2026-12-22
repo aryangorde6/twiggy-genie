@@ -102,3 +102,45 @@ def test_static_site_headers_with_fixture(monkeypatch):
             assert response.headers["x-content-type-options"] == "nosniff"
             assert response.headers["x-frame-options"] == "DENY"
             assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_dropped_stream_unlocks_before_garbage_collection():
+    import gc
+    import time
+    from threading import Event
+
+    entered, release = Event(), Event()
+
+    class PauseOnce(ScriptedModel):
+        def generate(self, *args):
+            entered.set()
+            release.wait(3)
+            return super().generate(*args)
+
+    model = PauseOnce([Reply(tool="view_cart"), Reply(text="Ready.")])
+    with running_server(model) as (client, sessions):
+        signup(client, "dropped@example.org")
+        gc.disable()
+        try:
+            with client.stream("POST", "/api/chat", json={"message": "check cart"}) as response:
+                lines = response.iter_lines()
+                cid = next(json.loads(line[6:])["chat_id"] for line in lines if line.startswith("data: "))
+                assert entered.wait(3)
+                with sessions() as db:
+                    from app.services.common import now
+                    seconds = (db.get(Chat, (1, cid)).lease_until - now()).total_seconds()
+            release.set()
+            for _ in range(60):
+                with sessions() as db:
+                    if not db.get(Chat, (1, cid)).active_turn:
+                        break
+                time.sleep(.025)
+            else:
+                raise AssertionError("dropped chat stayed locked")
+            assert 70 < seconds <= 90
+            assert send(client, "continue", cid)[-1][0] == "done"
+            history = client.get("/api/chat/" + cid).json()["messages"]
+            assert all(m["text"].strip() for m in history)
+        finally:
+            release.set()
+            gc.enable()

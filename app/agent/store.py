@@ -70,7 +70,7 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
         # Every new user turn consumes the opportunity to approve the last preview.
         chat.pending_id = None
         chat.active_turn = turn.turn_id
-        chat.lease_until = now + timedelta(minutes=10)
+        chat.lease_until = now + timedelta(seconds=90)
         db.add(Message(user_id=uid, chat_id=chat.id, role="user", text=message, created_at=now))
         return turn
 
@@ -82,6 +82,10 @@ def finish_turn(sessions: sessionmaker, turn: Turn, text: str, details: dict,
         chat = db.get(Chat, (turn.user_id, turn.chat_id))
         if not chat or chat.active_turn != turn.turn_id:
             return
+        if not text.strip():
+            order = details.get("order_status")
+            text = (f"Order status is {order['status']}." if order else
+                    "The reply was interrupted. Check your cart before continuing.")
         chat.active_turn = chat.lease_until = None
         chat.asked = asked
         chat.pending_id = pending
