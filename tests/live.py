@@ -1,10 +1,8 @@
-"""A bound loopback socket and a file database per test module."""
+"""A bound loopback socket and a fresh database per server."""
 
 import socket
 import time
 from contextlib import contextmanager
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Thread
 
 import httpx
@@ -14,12 +12,13 @@ from sqlalchemy.orm import sessionmaker
 from app.config import Settings
 from app.db import make_engine
 from app.main import create_app
+from tests.databases import database
 
 
 @contextmanager
 def running_server(model=None, settings=None):
-    with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory, socket.socket() as sock:
-        engine = make_engine(f"sqlite:///{directory}/live.db")
+    with database() as database_url, socket.socket() as sock:
+        engine = make_engine(database_url)
         sessions = sessionmaker(engine)
         options = settings or Settings(mcp_allowed_hosts="127.0.0.1:*,twiggy.example.org")
         api = create_app(sessions, options, model=model)

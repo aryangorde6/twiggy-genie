@@ -1,7 +1,5 @@
 import asyncio
 import secrets
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import httpx
 from sqlalchemy.orm import sessionmaker
@@ -9,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from app import auth
 from app.config import Settings
 from app.db import make_engine
+from tests.databases import database
 from app.main import create_app
 
 
@@ -41,8 +40,8 @@ def test_public_url_and_only_trusted_peer_can_forward(monkeypatch):
             await exercise(app, "203.0.113.8", "203.0.113.8")
             await exercise(app, "192.0.2.15", "198.51.100.27")
 
-    with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory:
-        engine = make_engine(f"sqlite:///{directory}/proxy.db")
+    with database() as url:
+        engine = make_engine(url)
         try:
             asyncio.run(run(sessionmaker(engine)))
         finally:

@@ -1,28 +1,24 @@
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Barrier
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
-from app.db import Base, make_engine
+from app.db import make_engine
 from app.geo import CITY_CENTRES
 from app.models import Order, User
-from app.seed import seed
 from app.services.cart import add_to_cart, view_cart
 from app.services.orders import place_order, preview_order
+from tests.databases import database
 
 
 @pytest.fixture
 def sessions():
-    with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory:
-        engine = make_engine(f"sqlite:///{directory}/concurrent.db")
-        Base.metadata.create_all(engine)
+    with database() as url:
+        engine = make_engine(url)
         factory = sessionmaker(engine)
         with factory.begin() as db:
-            seed(db)
             lat, lng = CITY_CENTRES["Bengaluru"]
             db.add(User(
                 id=1, address_text="Centre", city="Bengaluru", lat=lat, lng=lng,
@@ -74,8 +70,7 @@ def test_simultaneous_startup_uses_one_catalogue():
     from app.models import Dish, Restaurant
     from app.seed import initialize
 
-    with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory:
-        url = f"sqlite:///{directory}/startup.db"
+    with database(seeded=False) as url:
         engines = [make_engine(url), make_engine(url)]
         barrier = Barrier(2)
 

@@ -18,7 +18,7 @@ def test_chat_ownership_and_continuation(sessions):
         with pytest.raises(ChatError) as missing:
             history(db, 2, turn.chat_id)
         assert missing.value.status == 404
-        engine = make_engine(str(db.get_bind().url))
+        engine = make_engine(db.get_bind().url.render_as_string(hide_password=False))
     try:
         another = sessionmaker(engine)
         continued = begin_turn(another, 1, turn.chat_id, "300", 10)

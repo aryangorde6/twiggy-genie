@@ -1,20 +1,24 @@
 import pytest
 from sqlalchemy.orm import Session
 
-from app.db import Base, make_engine
+from app.db import make_engine
 from app.geo import CITY_CENTRES
 from app.models import User
-from app.seed import seed
+from tests.databases import database, remove_template
+
+
+@pytest.fixture(scope="session", autouse=True)
+def catalogue_template():
+    yield
+    remove_template()
 
 
 @pytest.fixture(scope="session")
 def catalogue():
-    engine = make_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as session, session.begin():
-        seed(session)
-    yield engine
-    engine.dispose()
+    with database() as url:
+        engine = make_engine(url)
+        yield engine
+        engine.dispose()
 
 
 @pytest.fixture
