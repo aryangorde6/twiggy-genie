@@ -113,5 +113,9 @@ def test_the_front_page_shows_the_saved_proof():
 
 def test_fonts_come_from_this_server_with_their_licence(http):
     fonts = re.findall(r'url\("([^"]+)"\)', (WEB / "app.css").read_text())
-    assert fonts and all(font.startswith("/fonts/") and http.get(font).content[:4] == b"wOF2" for font in fonts)
+    assert fonts
+    for font in fonts:
+        served = http.get(font)
+        assert font.startswith("/fonts/") and served.content[:4] == b"wOF2", font
+        assert served.headers["content-type"] == "font/woff2"
     assert "SIL Open Font License" in http.get("/fonts/OFL.txt").text

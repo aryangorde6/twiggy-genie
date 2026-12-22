@@ -1,4 +1,5 @@
 import asyncio
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from app.seed import initialize
 
 
 WEB = Path(__file__).with_name("web")
+# Python 3.12 has no name for this type, and a font served as unknown bytes is easy for a proxy to refuse.
+mimetypes.add_type("font/woff2", ".woff2")
 
 
 def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settings,
