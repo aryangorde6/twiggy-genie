@@ -47,14 +47,13 @@ def get_menu(db: Session, user_id: int, restaurant_id: str) -> dict:
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
         return common.error("NOT_FOUND")
-    if restaurant.city.casefold() != user.city.casefold():
-        return common.error("OUT_OF_DELIVERY_AREA")
 
     distance, travel = common.journey(user, restaurant)
     dishes = db.scalars(select(Dish).where(Dish.restaurant_id == restaurant_id).order_by(Dish.id))
     menu = [dish_info(user, dish, travel) for dish in dishes]
     menu.sort(key=lambda dish: not dish["safe_for_you"])
     return {
+        "delivers_to_you": restaurant.city.casefold() == user.city.casefold(),
         "restaurant": restaurant_info(restaurant, distance, common.now()),
         "dishes": menu,
     }

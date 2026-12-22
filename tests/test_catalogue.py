@@ -80,7 +80,9 @@ def test_full_menu_safe_first_and_reasons(db, make_user):
     assert by_id["D0003"]["unsafe_reasons"] == ["ALLERGEN_CONFLICT"]
     assert by_id["D0010"]["unsafe_reasons"] == ["ALLERGEN_CONFLICT"]
     assert get_menu(db, uid, "R999")["error"]["code"] == "NOT_FOUND"
-    assert get_menu(db, uid, "R002")["error"]["code"] == "OUT_OF_DELIVERY_AREA"
+    assert result["delivers_to_you"] is True
+    remote = get_menu(db, uid, "R002")
+    assert remote["delivers_to_you"] is False and len(remote["dishes"]) == 25
 
 
 def test_search_suggests_distinct_dishes_but_variant_stays_available(db, make_user):
