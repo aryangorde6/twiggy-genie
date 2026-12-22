@@ -1,16 +1,37 @@
 import os
+from ipaddress import ip_network
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    public_url: str | None = None
+    trusted_proxy_cidrs: str = ""
     database_url: str = "sqlite:///twiggy.db"
     sim_speed: float = Field(default=1, gt=0, allow_inf_nan=False)
     enforce_open_hours: bool = False
     mcp_allowed_hosts: str = "localhost,localhost:*,127.0.0.1,127.0.0.1:*,[::1],[::1]:*"
     mcp_allowed_origins: str = "http://localhost:*,http://127.0.0.1:*,http://[::1]:*"
+
+    @field_validator("public_url")
+    @classmethod
+    def origin(cls, value: str) -> str:
+        url = urlsplit(value)
+        if (url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
+                or url.path not in ("", "/") or url.query or url.fragment):
+            raise ValueError("PUBLIC_URL must be an HTTP or HTTPS origin")
+        return f"{url.scheme}://{url.netloc}"
+
+    @field_validator("trusted_proxy_cidrs")
+    @classmethod
+    def validate_proxies(cls, value: str) -> str:
+        for entry in value.split(","):
+            if entry.strip():
+                ip_network(entry.strip())
+        return value
 
     @classmethod
     def from_env(cls) -> "Settings":

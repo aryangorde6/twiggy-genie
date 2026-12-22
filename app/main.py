@@ -26,6 +26,7 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
 
     app = FastAPI(lifespan=lifespan, redirect_slashes=False)
     app.state.sessions = sessions
+    app.state.settings = options
     app.include_router(router)
     endpoint = BearerEndpoint(sessions)
     # Mounting a subapplication would redirect the bare path to its trailing slash.

@@ -1,4 +1,6 @@
 from collections.abc import Iterator
+from ipaddress import ip_address, ip_network
+from urllib.parse import urlsplit
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -66,9 +68,23 @@ def _session(request: Request) -> Iterator[Session]:
 Database = Annotated[Session, Depends(_session, scope="function")]
 
 
+def client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    cidrs = request.app.state.settings.trusted_proxy_cidrs
+    try:
+        if any(ip_address(peer) in ip_network(c.strip()) for c in cidrs.split(",") if c.strip()):
+            # Only the last hop appended by our immediate proxy is authoritative.
+            forwarded = request.headers.getlist("x-forwarded-for")
+            if forwarded:
+                return str(ip_address(forwarded[-1].rsplit(",", 1)[-1].strip()))
+    except ValueError:
+        pass
+    return peer
+
+
 def _limit(action: str, per_minute: int):
     def check(request: Request) -> None:
-        ip = request.client.host if request.client else "unknown"
+        ip = client_ip(request)
         with request.app.state.sessions.begin() as db:
             allowed = auth.allow_request(db, ip, action, per_minute)
         if not allowed:
@@ -79,7 +95,7 @@ def _limit(action: str, per_minute: int):
 
 def _check_origin(request: Request, *, required: bool) -> None:
     origins = request.headers.getlist("origin")
-    expected = f"{request.url.scheme}://{request.url.netloc}"
+    expected = request.app.state.settings.public_url or f"{request.url.scheme}://{request.url.netloc}"
     if (required or origins) and origins != [expected]:
         raise HTTPException(403, "Invalid request origin.")
 
@@ -97,7 +113,8 @@ CurrentUser = Annotated[int, Depends(_user_id)]
 
 
 def _sign_in(db: Session, user: User, request: Request, response: Response) -> dict:
-    local_http = request.url.scheme == "http" and request.url.hostname in (
+    external = urlsplit(request.app.state.settings.public_url or str(request.url))
+    local_http = external.scheme == "http" and external.hostname in (
         "localhost", "127.0.0.1", "::1",
     )
     response.set_cookie(

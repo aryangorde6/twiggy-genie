@@ -1,5 +1,6 @@
 import asyncio
 import json
+from urllib.parse import urlsplit
 
 from mcp import types
 from mcp.server.lowlevel import Server
@@ -45,10 +46,17 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
         on_list_tools=list_tools, on_call_tool=invoke,
         get_tool_input_schema=lambda name: tools[name].input_schema if name in tools else None,
     )
+    hosts = _entries(settings.mcp_allowed_hosts)
+    origins = _entries(settings.mcp_allowed_origins)
+    if settings.public_url:
+        if "mcp_allowed_hosts" not in settings.model_fields_set:
+            hosts = [urlsplit(settings.public_url).netloc]
+        if "mcp_allowed_origins" not in settings.model_fields_set:
+            origins = [settings.public_url]
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=_entries(settings.mcp_allowed_hosts),
-        allowed_origins=_entries(settings.mcp_allowed_origins),
+        allowed_hosts=hosts,
+        allowed_origins=origins,
     )
     return StreamableHTTPSessionManager(
         server, stateless=True, json_response=True, security_settings=security,
