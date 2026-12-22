@@ -13,17 +13,31 @@ SYNONYMS = {
     "sea food": ("shellfish", "fish"),
 }
 for canonical, aliases in {
-    "peanut": ["peanut", "groundnut", "ground nut", "peanut butter"],
-    "tree_nut": ["tree nut", "cashew", "almond", "walnut", "pistachio", "hazelnut"],
+    "peanut": ["peanut", "groundnut", "ground nut", "peanut butter", "moongphali", "mungfali"],
+    "tree_nut": ["tree nut", "cashew", "almond", "walnut", "pistachio", "hazelnut",
+                 "kaju", "badam", "pista", "akhrot"],
     "dairy": ["milk", "lactose", "cheese", "paneer", "butter", "ghee", "cream", "curd",
-              "milk product", "dairy product", "lactose intolerant"],
-    "gluten": ["wheat", "maida", "atta", "wheat flour"],
+              "milk product", "dairy product", "lactose intolerant", "doodh", "dahi", "yogurt",
+              "whey", "casein"],
+    "gluten": ["wheat", "maida", "atta", "wheat flour", "suji", "rava", "semolina", "barley",
+               "celiac", "coeliac"],
     "soy": ["soya", "soybean", "soy bean", "soy sauce", "tofu"],
-    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shell fish"],
-    "egg": ["egg"],
+    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shell fish", "jhinga", "crustacean"],
+    "egg": ["egg", "anda", "mayonnaise"],
 }.items():
     for alias in aliases:
         SYNONYMS[alias] = SYNONYMS[alias + "s"] = (canonical,)
+
+
+for nut in ("cashew", "almond", "walnut", "pistachio", "hazelnut", "kaju", "badam", "pista", "akhrot"):
+    SYNONYMS[f"{nut} nut"] = SYNONYMS[f"{nut} nuts"] = ("tree_nut",)
+for known in KNOWN_ALLERGENS:
+    SYNONYMS[known.replace("_", " ")] = (known,)
+
+# Consume the longest whole phrase once. The butter in peanut butter is not dairy.
+_ALLERGY = re.compile(r"\b(?:" + "|".join(
+    re.escape(key) for key in sorted(SYNONYMS, key=len, reverse=True)
+) + r")\b")
 
 
 def words(text: str) -> list[str]:
@@ -58,7 +72,11 @@ def normalize_allergens(allergens: Iterable[str]) -> list[str]:
     for value in allergens:
         name = re.sub(r"[\s_-]+", " ", value.casefold()).strip()
         if name:
-            result.update(SYNONYMS.get(name, (name,)))
+            matches = _ALLERGY.findall(name)
+            if not matches:
+                result.add(name)
+            for phrase in matches:
+                result.update(SYNONYMS[phrase])
     return sorted(result)
 
 

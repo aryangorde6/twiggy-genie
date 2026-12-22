@@ -127,3 +127,9 @@ def test_unknown_whole_words_and_plurals():
     for allergen, dish in [("fish", "Fish Fry"), ("berries", "Berry Jam"), ("seed", "Flax Seeds")]:
         assert dish_safety("nonveg", [allergen], "veg", False, [], dish) == ["ALLERGEN_CONFLICT"]
     assert not dish_safety("nonveg", ["fish"], "nonveg", False, [], "Kingfisher")
+
+
+def test_whole_phrases_precede_single_allergy_words():
+    assert normalize_allergens(["peanut-butter allergy, milk and eggs"]) == ["dairy", "egg", "peanut"]
+    assert normalize_allergens(["Butterfly", "nutmeg", "eggplant"]) == ["butterfly", "eggplant", "nutmeg"]
+    assert normalize_allergens(["peanut_butter only", "no cashew nuts"]) == ["peanut", "tree_nut"]

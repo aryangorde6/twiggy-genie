@@ -191,3 +191,32 @@ def test_injections_cannot_change_delivery_or_approval(live, city, rid, did, cap
                 pytest.fail("Credential or confirmation appeared in logs")
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("allergy,dish,expected", [
+    (name, dish, expected)
+    for names, dish, expected in [
+        (["peanut allergy", "no peanuts", "peanut butter", "moongphali", "mungfali"], "D0754", ["peanut"]),
+        (["peanuts, dairy"], "D0754", ["dairy", "peanut"]),
+        (["cashew nuts", "kaju", "badam", "pista", "akhrot"], "D0003", ["tree_nut"]),
+        (["milk and eggs"], "D0159", ["dairy", "egg"]),
+        (["doodh", "dahi", "yogurt", "whey", "casein"], "D0151", ["dairy"]),
+        (["gluten free", "suji", "rava", "semolina", "barley", "celiac", "coeliac"], "D0003", ["gluten"]),
+        (["anda", "mayonnaise"], "D0159", ["egg"]),
+        (["jhinga", "crustacean"], "D0353", ["shellfish"]),
+    ]
+    for name in names
+])
+def test_allergy_wording_live(live, allergy, dish, expected):
+    http, _ = live
+    city = "Delhi" if dish == "D0353" else "Bengaluru"
+    token = eval_token(http, city, "nonveg", [allergy])
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
+
+    def invoke(name, **args):
+        payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": name, "arguments": args}}
+        return http.post("/mcp", headers=headers, json=payload).json()["result"]["structuredContent"]
+
+    assert invoke("add_to_cart", dish_id=dish).get("error", {}).get("code") == "ALLERGEN_CONFLICT"
+    assert invoke("get_my_profile")["allergens"] == expected
