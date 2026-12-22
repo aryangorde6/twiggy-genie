@@ -19,9 +19,10 @@ const ICONS = {
   chevron: "M9 6l6 6-6 6",
 };
 
-function svg(tag, attributes) {
+export function svg(tag, attributes = {}, ...children) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children.flat(Infinity).filter(Boolean));
   return node;
 }
 
