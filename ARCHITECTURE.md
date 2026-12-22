@@ -82,6 +82,8 @@ A prompt can ask a model to wait for a yes. It can't make sure of it: a hidden i
 
 Diet, allergies, city and closed restaurants are checked again at the same moment. The shopper's row is locked first, and using the id, creating the order and emptying the cart happen in one transaction. In a test where twelve requests raced to use the same id, one order was placed.
 
+**The database holds the core of the rule too.** Every order must point to a confirmation of the same shopper, and only one order can point to each. A bug that skipped `place_order` still couldn't store an order without a bill, or two orders from one bill.
+
 **Above ₹2,000 or over the shopper's own budget, one yes is not enough.** The first `place_order` places nothing. It returns the reason and a second id, and only that one completes the order.
 
 **In our own chat the model never holds the key.** `place_order` is not among the tools the model is offered, and ids are removed from everything it reads. The server keeps the id and uses it only when the shopper's very next message is a plain yes.
@@ -131,6 +133,7 @@ erDiagram
     carts ||--o{ cart_items : holds
     users ||--o{ confirmations : "was shown"
     users ||--o{ orders : placed
+    confirmations ||--o| orders : "allows one"
     orders ||--|{ order_items : contains
     orders ||--|{ order_events : records
     users ||--o{ chats : has

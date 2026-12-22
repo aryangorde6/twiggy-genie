@@ -141,9 +141,18 @@ class Confirmation(Base):
 
 class Order(Base):
     __tablename__ = "orders"
+    # An order points to the bill it came from, and a bill gives one order. place_order checks more
+    # than this, but the database holds this part even if a bug skips those checks.
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "confirmation_id"], ["confirmations.user_id", "confirmations.id"]
+        ),
+        UniqueConstraint("user_id", "confirmation_id"),
+    )
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     id: Mapped[str] = mapped_column(primary_key=True)
+    confirmation_id: Mapped[str]
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
     deliver_to: Mapped[str] = mapped_column(Text)
     total: Mapped[int]

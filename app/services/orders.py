@@ -123,8 +123,9 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
         }
 
     order = Order(
-        user_id=user.id, id=uuid4().hex, restaurant_id=snapshot.cart.restaurant_id,
-        total=snapshot.total, deliver_to=user.address_text, placed_at=at,
+        user_id=user.id, id=uuid4().hex, confirmation_id=confirmation.id,
+        restaurant_id=snapshot.cart.restaurant_id, total=snapshot.total,
+        deliver_to=user.address_text, placed_at=at,
         prep_minutes=snapshot.prep, travel_minutes=snapshot.travel,
     )
     db.add(order)

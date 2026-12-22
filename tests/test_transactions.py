@@ -1,8 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from threading import Barrier
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.db import make_engine
@@ -51,6 +53,32 @@ def test_racing_requests_place_once(sessions, same_id):
     with sessions.begin() as db:
         assert db.scalar(select(func.count()).select_from(Order).where(Order.user_id == 1)) == 1
         assert view_cart(db, 1)["items"] == []
+
+
+@pytest.mark.parametrize("bill", ["already used", "never shown", "someone else's", None])
+def test_the_database_itself_refuses_an_order_without_its_own_bill(sessions, bill):
+    """Write the row directly, as a bug that skipped place_order would."""
+    with sessions.begin() as db:
+        lat, lng = CITY_CENTRES["Bengaluru"]
+        db.add(User(
+            id=2, address_text="Centre", city="Bengaluru", lat=lat, lng=lng, diet="veg",
+            is_eval=True,
+        ))
+        db.flush()
+        for uid in (1, 2):
+            add_to_cart(db, uid, "D0001")
+        used = preview_order(db, 1)["confirmation_id"]
+        assert place_order(db, 1, used)["status"] == "PLACED"
+        restaurant = db.scalar(select(Order.restaurant_id))
+        keys = {"already used": used, "someone else's": preview_order(db, 2)["confirmation_id"]}
+    with pytest.raises(IntegrityError), sessions.begin() as db:
+        db.add(Order(
+            user_id=1, id="forged", confirmation_id=keys.get(bill, bill), restaurant_id=restaurant,
+            deliver_to="Centre", total=1, prep_minutes=1, travel_minutes=1,
+            placed_at=datetime.now(timezone.utc),
+        ))
+    with sessions.begin() as db:
+        assert db.scalar(select(func.count()).select_from(Order)) == 1
 
 
 def test_rollback_restores_confirmation_and_cart(sessions):
