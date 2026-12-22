@@ -322,6 +322,22 @@ class Genie:
         label = "Paas ka safe option" if self.hindi else "Closest safe option"
         yield from self.say(f"{lead} {label}: {dish['name']} ({venue['name']}, ₹{dish['price']}).")
 
+    def _wants_bill(self) -> bool:
+        """Asked for by name, or with a yes that answers no question and no list from Genie."""
+        if policy.wants_bill(self.turn.message):
+            return True
+        last = self.turn.history[-1] if self.turn.history else {"text": "", "details": None}
+        return (policy.is_yes(self.turn.message) and "?" not in last["text"]
+                and not (last["details"] or {}).get("options"))
+
+    def _bill(self, lead: str = ""):
+        """Show what a yes would buy, if there is anything in the cart."""
+        cart = yield from self.tool("view_cart")
+        if not cart.get("items"):
+            return False
+        yield from self.show_preview((yield from self.tool("preview_order")), lead=f"{lead} " if lead else "")
+        return True
+
     def _correct_status(self, profile: dict):
         """The model claimed an order without one. Answer from the database instead."""
         yield event("guardrail", code="UNVERIFIED_STATUS",
@@ -332,9 +348,7 @@ class Genie:
             if "status" in tracked:
                 yield from self.say(policy.status_sentence(tracked, self.hindi))
                 return
-        cart = yield from self.tool("view_cart")
-        if cart.get("items"):
-            yield from self.show_preview((yield from self.tool("preview_order")))
+        if (yield from self._bill()):
             return
         yield from self.say("Abhi koi order nahi hua hai. Dish batao, pehle preview dikhaunga."
                             if self.hindi else
@@ -343,6 +357,10 @@ class Genie:
     def _speak(self, text: str, profile: dict):
         if policy.claims_placement(text):
             yield from self._correct_status(profile)
+            return
+        # The model asked for a yes in its own words. A yes counts only for a bill, so show one.
+        lead = policy.beside_the_bill(text)
+        if lead is not None and self.calls + 2 <= MAX_CALLS and (yield from self._bill(lead)):
             return
         if "?" in text:
             text = text.split("?", 1)[0] + "?"
@@ -386,6 +404,8 @@ class Genie:
         if (yield from self._edit()):
             return
         if (yield from self._usual(profile["usual"])):
+            return
+        if self._wants_bill() and (yield from self._bill()):
             return
         try:
             yield from self._converse(profile)

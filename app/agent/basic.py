@@ -79,7 +79,7 @@ def reply(genie, profile: dict):
         yield from genie.tool("clear_cart")
         yield from genie.say("Cart ab khaali hai." if hindi else "Your cart is now empty.")
         return
-    if re.search(r"\b(?:preview|check ?out|cart|place (?:the |my |an )?order|order (?:it|this|now))\b", text):
+    if policy.wants_bill(message) or re.search(r"\b(?:preview|check ?out|cart|place (?:the |my |an )?order|order (?:it|this|now))\b", text):
         yield from genie.show_preview((yield from genie.tool("preview_order")))
         return
     if undecided(message) and not genie.turn.asked:

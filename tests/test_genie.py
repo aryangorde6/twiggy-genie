@@ -101,12 +101,13 @@ def test_two_distinct_approvals_and_no_capability_in_model_context(sessions):
 
 def test_other_chat_intervening_message_and_stale_cart(sessions):
     cid = prepare(sessions)
-    model = ScriptedModel([Reply(tool="place_order"), Reply(text="I can wait."), Reply(tool="place_order")])
+    model = ScriptedModel([Reply(text="I can wait.")])
+    # A yes counts for the bill just above it in the same chat. Any other yes gets a new bill.
     _, other = run(sessions, model, "yes")
-    assert data(other, "guardrail")
+    assert data(other, "preview") and count_orders(sessions) == 0
     run(sessions, model, "wait", cid)
     _, stale = run(sessions, model, "yes", cid)
-    assert data(stale, "guardrail")
+    assert data(stale, "preview") and count_orders(sessions) == 0
     new_id = prepare(sessions)
     with sessions.begin() as db:
         add_to_cart(db, 1, "D0001")
@@ -417,7 +418,7 @@ def test_history_notes_stay_out_of_the_assistants_own_words(sessions):
 def test_a_false_claim_shows_the_real_cart_instead(sessions):
     with sessions.begin() as db:
         add_to_cart(db, 1, "D0001")
-    _, events = run(sessions, ScriptedModel([Reply(text="Done, I've placed your order!")]), "order it")
+    _, events = run(sessions, ScriptedModel([Reply(text="Done, I've placed your order!")]), "get me that")
     assert data(events, "guardrail")[0]["code"] == "UNVERIFIED_STATUS"
     assert data(events, "preview")[0]["total"] == 343 and count_orders(sessions) == 0
 

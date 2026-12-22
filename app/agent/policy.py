@@ -32,6 +32,50 @@ def is_weak_yes(text: str) -> bool:
     return bool(_WEAK_YES.fullmatch(_plain(text)))
 
 
+_ASKS_BILL = re.compile(
+    r"(?:(?:please|pls|ok|okay|now|so|just|can i|can you|could you|let me|let s|lets|i want to|i d like to) )*"
+    r"(?:check ?out|(?:review|preview|finish|complete|place|finali[sz]e)(?: (?:my|the|this))? (?:order|cart)|"
+    r"(?:show|see|view|open|give|get)(?: me)?(?: my| the)? (?:bill|total|cart|order summary)|"
+    r"(?:my |the )?(?:bill|total)|what (?:s|is) (?:my|the) (?:bill|total)|"
+    r"how much is (?:it|this|that|my order|the order)(?: in total| altogether)?|"
+    r"(?:bill|total|cart) (?:dikhao|dikha do|batao|bata do|kitna hai|kitna hua))"
+    r"(?: (?:please|pls|now|ji|bhai|yaar))*"
+)
+
+
+def wants_bill(text: str) -> bool:
+    """The whole message asks for the bill. Anything more specific is left to the model."""
+    return bool(_ASKS_BILL.fullmatch(" ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())))
+
+
+_ASKS_YES = re.compile(
+    r"\b(?:say|reply|type|send|answer|bol\w*|likh\w*)\b.{0,12}\b(?:yes|haa?n)\b|"
+    r"\b(?:yes|haa?n)\b.{0,8}\b(?:bol\w*|likh\w*|to (?:confirm|order|place))\b"
+)
+_TO_ORDER = re.compile(r"\b(?:confirm\w*|order|place|check ?out)\b")
+_OFFERS_TO_PLACE = re.compile(
+    r"\b(?:shall i|should i|can i|want me to|like me to|ready to)\b.{0,8}\b(?:place|confirm|check ?out)\b")
+_ANOTHER_CHANGE = re.compile(r"\b(?:add|swap|remov|replac|chang|cancel|clear|empty|instead)\w*")
+_DEVANAGARI_YES = re.compile(r"हा[ँं].{0,8}(?:बोल|कह|लिख)")
+_ON_THE_BILL = re.compile(r"₹|\b(?:cart|total|order|bill|fees?|deliver\w*)\b|कुल", re.I)
+
+
+def _asks_for_yes(sentence: str) -> bool:
+    said = " ".join(re.sub(r"[\W_]+", " ", sentence.casefold()).split())
+    if _ANOTHER_CHANGE.search(said):
+        return False
+    return bool(_ASKS_YES.search(said) and _TO_ORDER.search(said)
+                or _OFFERS_TO_PLACE.search(said) or _DEVANAGARI_YES.search(sentence))
+
+
+def beside_the_bill(text: str) -> str | None:
+    """None unless the text asks for a yes to an order. Then, what it says that a bill does not."""
+    sentences = [part for part in re.split(r"(?<=[.!?।])\s+|\n+", text) if part.strip()]
+    if not any(map(_asks_for_yes, sentences)):
+        return None
+    return " ".join(part.strip() for part in sentences if not (_asks_for_yes(part) or _ON_THE_BILL.search(part)))
+
+
 def hinglish(text: str) -> bool:
     return bool(_HINGLISH.search(text))
 

@@ -205,6 +205,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - The Docker image failed on every chat message while all 354 tests passed, because one import was only installed for tests. Running the real image found it, and a test now compares the imports with what production installs.
 - Pressing Enter twice on "Review order" would have placed the order. Using the page found it.
 - The first run with a real model put the wrong dish in the cart when the shopper said "the first one": 3 of 21 times it was not the dish Genie had listed first. Reading all 40 conversations found it. The server now writes the list and remembers its order, and the next run got 19 of 19 right.
+- After a question such as "is this spicy?", Genie asked for a yes with no bill on the screen: 7 of 30 times with the real model. Ordering on the live link at phone size found it. The server now shows the bill whenever Genie asks for a yes, and the same 30 requests gave 0.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

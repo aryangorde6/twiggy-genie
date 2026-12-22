@@ -97,9 +97,12 @@ Genie works down this list. Only the last line involves the model.
 2. **A stated allergy** ("I'm allergic to peanuts") is saved to the profile, Genie says so, and the rest of the message is then handled with that allergy in force. "No paneer" only applies to this chat. A question saves nothing.
 3. **A clear edit** ("make it two", "remove the naan", "swap the paneer for something less spicy") is done straight away. Genie asks only when the cart is empty or two items fit the words.
 4. **"My usual"** adds the dish this shopper has ordered most, if it is available and still safe for them.
-5. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
+5. **Asking for the bill** ("review my order", "bill dikhao") shows it. So does a yes that comes later than the bill, for example after a question about the dish. It gets a new bill to approve, never an order.
+6. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
 
 **When it recommends dishes, the model only picks their ids.** Its chat-only `show_dishes` step takes up to three, and the server writes the numbered list with names, prices and minutes from its own data. That list is what gets remembered, so "the first one" means the same dish to the shopper, the page and the model. Ids the server didn't just find are refused.
+
+**Genie never asks for a yes without a bill on the screen.** When the model's answer does so in its own words, the server keeps the answer and puts the real bill under it.
 
 The model can't ask two questions in a row. The second one is dropped, and if the reply had nothing else in it, the shopper gets a suggestion that suits the time of day.
 

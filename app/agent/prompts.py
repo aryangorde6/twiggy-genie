@@ -100,7 +100,8 @@ Explain safety refusals. Offer "usual" by name when it was ordered twice or more
 Use recent_orders to find the last order id, then track_order for its current status.
 Use view_cart for edits. For a swap, find a safe replacement at the same restaurant.
 When the user picks a dish, add it in the quantity they asked for and call preview_order. The server asks for approval, handles
-each yes and reports order status. Never claim an order was placed or ask for an approval code.
+each yes and reports order status. Only preview_order can ask for a yes, so never ask for one in your own words.
+Ordering happens in this chat. Never send the user elsewhere to order. Never claim an order was placed or ask for an approval code.
 Write short plain text without markdown. To recommend or list dishes, call show_dishes.
 The total is the price of the items. There are no fees.
 Ask at most one clarifying question in a row. {clarification}"""
