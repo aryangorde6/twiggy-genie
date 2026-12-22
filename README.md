@@ -15,6 +15,14 @@ _Not deployed yet._
 | `/mcp` | The MCP server, for any assistant that supports remote MCP servers |
 | `/docs` | The Commerce API, with a form to try each route |
 
+**Check it in three minutes:**
+
+1. On `/`, choose "Vegetarian, allergic to peanuts" and ask for "something spicy under ₹300". Open the steps to see which tools were used, add a dish, review the order and say yes.
+2. On `/break/`, press "Run all attacks". Your browser calls `/mcp` directly and shows the server's own answers.
+3. [Get a test token](#get-a-test-token) and [connect your own assistant](#connect-an-mcp-client).
+
+What it doesn't do is under [Feature status](#feature-status) and [Known limits](ARCHITECTURE.md#known-limits).
+
 ## Test logins
 
 There is no shared password, so nobody lands in someone else's cart. Pick whichever is quickest:
@@ -146,6 +154,8 @@ docker run -d --rm --name twiggy-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWO
 TEST_DATABASE_URL=postgresql://postgres:local-test-only@127.0.0.1:55432/postgres uv run pytest
 docker stop twiggy-test
 ```
+
+Every push runs the suite on both databases, then builds the Docker image and places an order through it with `tests/smoke.py`. The same script checks any running address: `python3 tests/smoke.py $BASE`.
 
 ## Feature status
 

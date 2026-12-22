@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: Suite on ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: SQLite
+            url: ""
+          - database: Postgres
+            url: postgresql://postgres:local-test-only@127.0.0.1:5432/postgres
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install uv==0.12.5
+      - run: uv sync --locked
+      - run: uv run --locked pytest -q -W error
+        env:
+          TEST_DATABASE_URL: ${{ matrix.url }}
+
+  image:
+    name: Docker image takes an order
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t twiggy-genie .
+      - run: docker run -d --name genie -p 127.0.0.1:8080:8080 twiggy-genie
+      - run: python3 tests/smoke.py http://127.0.0.1:8080
+      - if: failure()
+        run: docker logs genie
