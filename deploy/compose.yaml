@@ -12,7 +12,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
     networks:
-      front: {ipv4_address: 172.30.0.2}
+      front: {ipv4_address: 172.30.0.200}
     depends_on: [app]
     logging: &logs {driver: json-file, options: {max-size: 10m, max-file: "3"}}
 
@@ -24,7 +24,7 @@ services:
       DATABASE_URL: postgresql://genie:${DB_PASSWORD:?}@db/genie
       PUBLIC_URL: https://${SITE:?}
       # Only Caddy's word is taken for a visitor's address.
-      TRUSTED_PROXY_CIDRS: 172.30.0.2/32
+      TRUSTED_PROXY_CIDRS: 172.30.0.200/32
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -52,7 +52,7 @@ services:
 
 networks:
   front:
-    ipam: {config: [{subnet: 172.30.0.0/24}]}
+    ipam: {config: [{subnet: 172.30.0.0/24, ip_range: 172.30.0.0/25}]}  # Caddy sits outside the range handed out
   back:
     internal: true
 
