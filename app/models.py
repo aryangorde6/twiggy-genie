@@ -186,3 +186,42 @@ class RateWindow(Base):
     bucket: Mapped[str] = mapped_column(String(64), primary_key=True)
     attempts: Mapped[list[float]] = mapped_column(JSON)
     last_seen: Mapped[float] = mapped_column(index=True)
+
+
+class Chat(Base):
+    __tablename__ = "chats"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "pending_id"], ["confirmations.user_id", "confirmations.id"]
+        ),
+    )
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    id: Mapped[str] = mapped_column(primary_key=True)
+    pending_id: Mapped[str | None]
+    asked: Mapped[bool] = mapped_column(default=False)
+    active_turn: Mapped[str | None]
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id", "chat_id"], ["chats.user_id", "chats.id"]),
+        CheckConstraint("role IN ('user', 'assistant')"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    chat_id: Mapped[str] = mapped_column(index=True)
+    role: Mapped[str]
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class DailyCalls(Base):
+    __tablename__ = "daily_calls"
+
+    day: Mapped[str] = mapped_column(primary_key=True)
+    calls: Mapped[int]
