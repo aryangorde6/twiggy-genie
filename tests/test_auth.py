@@ -55,3 +55,9 @@ def test_sliding_window_is_per_ip_and_action(db, monkeypatch):
 ])
 def test_city_aliases(name, city):
     assert canonical_city(name) == city
+
+
+def test_personal_token_lasts_sixty_days(db, make_user):
+    raw = auth.issue_token(db, make_user().id, "mcp")
+    expires = db.get(ApiToken, auth.token_hash(raw)).expires_at
+    assert timedelta(days=59, hours=23, minutes=59) < expires - datetime.now(UTC) <= timedelta(days=60)

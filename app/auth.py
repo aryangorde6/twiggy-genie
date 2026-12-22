@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.models import ApiToken, RateWindow, User
 
 Kind = Literal["web", "mcp", "eval"]
-LIFETIMES = {"web": timedelta(days=7), "mcp": timedelta(days=30), "eval": timedelta(hours=24)}
+LIFETIMES = {"web": timedelta(days=7), "mcp": timedelta(days=60), "eval": timedelta(hours=24)}
 COOKIE_NAME = "twiggy_session"
 
 
