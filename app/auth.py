@@ -1,0 +1,100 @@
+import hashlib
+import secrets
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import Session
+
+from app.models import ApiToken, RateWindow, User
+
+Kind = Literal["web", "mcp", "eval"]
+LIFETIMES = {"web": timedelta(days=7), "mcp": timedelta(days=30), "eval": timedelta(hours=24)}
+COOKIE_NAME = "twiggy_session"
+
+
+def _derive(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(
+        password.encode(), salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32,
+    )
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    return f"scrypt-v1${salt.hex()}${_derive(password, salt).hex()}"
+
+
+def verify_password(password: str, stored: str | None) -> bool:
+    # Do the same expensive work for an unknown account as for a wrong password.
+    if stored is None:
+        salt, expected = bytes(16), bytes(32)
+    else:
+        version, salt_hex, digest = stored.split("$")
+        if version != "scrypt-v1":
+            return False
+        salt, expected = bytes.fromhex(salt_hex), bytes.fromhex(digest)
+    matches = secrets.compare_digest(_derive(password, salt), expected)
+    return stored is not None and matches
+
+
+def login(db: Session, email: str, password: str) -> User | None:
+    user = db.scalar(select(User).where(User.email == email, User.is_eval.is_(False)))
+    if not verify_password(password, user.password_hash if user else None):
+        return None
+    return user
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_token(db: Session, user_id: int, kind: Kind) -> str:
+    raw = secrets.token_urlsafe(32)
+    db.add(ApiToken(
+        user_id=user_id, token_hash=token_hash(raw), kind=kind,
+        expires_at=datetime.now(UTC) + LIFETIMES[kind],
+    ))
+    db.flush()
+    return raw
+
+
+def token_owner(db: Session, token: str | None, kinds: tuple[Kind, ...]) -> int | None:
+    if not token:
+        return None
+    return db.scalar(select(ApiToken.user_id).where(
+        ApiToken.token_hash == token_hash(token),
+        ApiToken.kind.in_(kinds),
+        ApiToken.revoked.is_(False),
+        ApiToken.expires_at > datetime.now(UTC),
+    ))
+
+
+def revoke(db: Session, user_id: int, kind: Kind, token: str | None = None) -> None:
+    statement = update(ApiToken).where(ApiToken.user_id == user_id, ApiToken.kind == kind)
+    if token is not None:
+        statement = statement.where(ApiToken.token_hash == token_hash(token))
+    db.execute(statement.values(revoked=True))
+
+
+def allow_request(db: Session, ip: str, action: str, limit: int) -> bool:
+    """A rolling minute shared across workers. Commit attempts even on failed logins."""
+    bucket = token_hash(f"{action}:{ip}")
+    now = time.time()
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    db.execute(
+        insert(RateWindow).values(bucket=bucket, attempts=[], last_seen=now)
+        .on_conflict_do_nothing(index_elements=["bucket"])
+    )
+    window = db.scalars(
+        select(RateWindow).where(RateWindow.bucket == bucket).with_for_update()
+    ).one()
+    attempts = [at for at in window.attempts if at > now - 60]
+    if len(attempts) >= limit:
+        return False
+    window.attempts = [*attempts, now]
+    window.last_seen = now
+    db.execute(delete(RateWindow).where(RateWindow.last_seen <= now - 60))
+    return True

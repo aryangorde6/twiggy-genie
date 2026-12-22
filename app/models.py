@@ -178,3 +178,11 @@ class OrderEvent(Base):
     order_id: Mapped[str] = mapped_column(primary_key=True)
     status: Mapped[str] = mapped_column(primary_key=True)
     at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class RateWindow(Base):
+    __tablename__ = "rate_windows"
+
+    bucket: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempts: Mapped[list[float]] = mapped_column(JSON)
+    last_seen: Mapped[float] = mapped_column(index=True)

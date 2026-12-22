@@ -19,3 +19,15 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 def travel_minutes(distance_km: float) -> int:
     return ceil(distance_km / 20 * 60 + 5)
+
+
+def canonical_city(value: str) -> str:
+    names = {city.casefold(): city for city in CITY_CENTRES}
+    names.update({
+        "bangalore": "Bengaluru", "bombay": "Mumbai", "new delhi": "Delhi",
+        "madras": "Chennai", "poona": "Pune",
+    })
+    city = names.get(" ".join(value.casefold().split()))
+    if not city:
+        raise ValueError("Unsupported city")
+    return city
