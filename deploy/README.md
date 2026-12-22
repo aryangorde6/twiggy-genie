@@ -1,0 +1,37 @@
+# Deployment
+
+One small server (AWS t4g.small, Mumbai) runs three containers: Caddy for HTTPS, the app, and Postgres. It costs about $14 a month and never sleeps, so the first visitor doesn't wait for a start.
+
+| File | What it does |
+|---|---|
+| `server.yaml` | The server, its fixed address, its firewall and its role, as one CloudFormation stack |
+| `compose.yaml`, `Caddyfile` | The three containers and how they reach each other |
+| `genie.env` | Which model to use and in which regions. No secrets |
+| `release.sh` | Puts the last commit on the server |
+
+**No secret is stored in this repository or typed by hand.** The server signs in to the model with its own role, which may call that one model and nothing else. The database password is made on the server and stays there.
+
+**No port is open for signing in.** Only 80 and 443 are. Releases run through AWS Systems Manager.
+
+## First time
+
+```bash
+aws cloudformation deploy --stack-name twiggy-genie --template-file deploy/server.yaml \
+  --capabilities CAPABILITY_IAM --parameter-overrides Vpc=vpc-... Subnet=subnet-...
+aws cloudformation describe-stacks --stack-name twiggy-genie --query 'Stacks[0].Outputs'
+```
+
+Point a DNS A record at `PublicIp`. Caddy gets the certificate once the name resolves.
+
+## Each release
+
+```bash
+SITE=genie.example.com deploy/release.sh
+python3 tests/smoke.py https://genie.example.com --model
+```
+
+To go back, check out an older commit and release it. The database is kept between releases.
+
+## Removing it
+
+`aws cloudformation delete-stack --stack-name twiggy-genie` deletes the server with its database, the address and the role.

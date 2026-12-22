@@ -1,0 +1,9 @@
+{$SITE} {
+	# Answers that stream must not wait for a compressor.
+	@files not path /api/* /mcp /mcp/*
+	encode @files zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy app:8080
+}

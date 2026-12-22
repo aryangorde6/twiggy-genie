@@ -1,0 +1,93 @@
+# One small server for the whole app. Create it once with deploy/README.md, delete the stack to remove it all.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Twiggy Genie on one small server
+
+Parameters:
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  Subnet:
+    Type: AWS::EC2::Subnet::Id
+  Model:
+    Type: String
+    Default: amazon.ergo-1.0
+  Image:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
+
+Resources:
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web traffic only. Nobody signs in to the server over the network.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: Redirect to HTTPS}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS}
+        - {IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTP/3}
+
+  # Holds the source of a release for the minute it takes the server to fetch it.
+  Uploads:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      LifecycleConfiguration:
+        Rules: [{Id: expire, Status: Enabled, ExpirationInDays: 1}]
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: "sts:AssumeRole"}]
+      # Lets releases and maintenance run through AWS instead of an open SSH port.
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: call-one-model
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/global.${Model}"
+                  - !Sub "arn:aws:bedrock:*::foundation-model/${Model}"
+                  - !Sub "arn:aws:bedrock:::foundation-model/${Model}"
+
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref Role]}
+
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t4g.small
+      ImageId: !Ref Image
+      IamInstanceProfile: !Ref Profile
+      CreditSpecification: {CPUCredits: standard}
+      NetworkInterfaces:
+        - {DeviceIndex: "0", SubnetId: !Ref Subnet, GroupSet: [!Ref Firewall], AssociatePublicIpAddress: true}
+      # Two hops, because the app asks for its credentials from inside a container.
+      MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 2}
+      BlockDeviceMappings:
+        - {DeviceName: /dev/sda1, Ebs: {VolumeSize: 20, VolumeType: gp3, Encrypted: true}}
+      Tags: [{Key: Name, Value: twiggy-genie}]
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -eux
+          fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+          echo "/swapfile none swap sw 0 0" >> /etc/fstab
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-v2
+          systemctl enable --now docker
+          mkdir -p /srv/genie && touch /srv/genie/ready
+
+  Address:
+    Type: AWS::EC2::EIP
+    Properties:
+      InstanceId: !Ref Server
+      Tags: [{Key: Name, Value: twiggy-genie}]
+
+Outputs:
+  InstanceId: {Value: !Ref Server}
+  PublicIp: {Value: !Ref Address}
+  UploadBucket: {Value: !Ref Uploads}
