@@ -11,6 +11,7 @@
 - [Order lifecycle and delivery time](#order-lifecycle-and-delivery-time)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Security](#security)
+- [Where it runs](#where-it-runs)
 - [Trade-offs](#trade-offs)
 - [Known limits](#known-limits)
 - [Where to find things](#where-to-find-things)
@@ -86,7 +87,7 @@ Diet, allergies, city and closed restaurants are checked again at the same momen
 
 **Above ₹2,000 or over the shopper's own budget, one yes is not enough.** The first `place_order` places nothing. It returns the reason and a second id, and only that one completes the order.
 
-**In our own chat the model never holds the key.** `place_order` is not among the tools the model is offered, and ids are removed from everything it reads. The server keeps the id and uses it only when the shopper's very next message is a plain yes.
+**In our own chat the model never holds the key.** `place_order` is not among the tools the model is offered, and confirmation ids are removed from everything it reads. The server keeps the id and uses it only when the shopper's very next message is a plain yes.
 
 ## When Genie asks and when it acts
 
@@ -97,6 +98,8 @@ Genie works down this list. Only the last line involves the model.
 3. **A clear edit** ("make it two", "remove the naan", "swap the paneer for something less spicy") is done straight away. Genie asks only when the cart is empty or two items fit the words.
 4. **"My usual"** adds the dish this shopper has ordered most, if it is available and still safe for them.
 5. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
+
+**When it recommends dishes, the model only picks their ids.** Its chat-only `show_dishes` step takes up to three, and the server writes the numbered list with names, prices and minutes from its own data. That list is what gets remembered, so "the first one" means the same dish to the shopper, the page and the model. Ids the server didn't just find are refused.
 
 The model can't ask two questions in a row. The second one is dropped, and if the reply had nothing else in it, the shopper gets a suggestion that suits the time of day.
 
@@ -171,7 +174,8 @@ The web page follows an order over server-sent events. Each connection starts wi
 
 | What happens | What the shopper sees |
 |---|---|
-| The model is down, slow or out of quota | Genie says so and carries on in **basic mode**: the same search, guardrails, bill and yes, without the model |
+| One region is too busy for the model | The same model answers from the next region. Nobody notices |
+| The model is down, slow or out of quota everywhere | Genie says so and carries on in **basic mode**: the same search, guardrails, bill and yes, without the model |
 | One visitor sends a lot of messages | They reach their own daily limit and get basic mode. Everyone else is unaffected |
 | The browser tab closes in the middle of an answer | The server still finishes that turn, so the chat isn't stuck |
 | The database has dropped an idle connection | The connection is tested before use and replaced |
@@ -188,10 +192,19 @@ The web page follows an order over server-sent events. Each connection starts wi
 - **Rate limits** cover sign-up, login, test tokens, chat and order tracking.
 - **Inputs** are size-limited and typed. Unknown fields are refused.
 
+## Where it runs
+
+One small server in Mumbai with three containers: Caddy for HTTPS, the app, and Postgres, which has no public port. [deploy/README.md](deploy/README.md) has the steps.
+
+- **The server signs in to the model with its own role**, which may call that one model and nothing else. There is no model key to leak.
+- **The model sits behind one small adapter** (`app/agent/llm.py`). Amazon Bedrock and Gemini both work, chosen by a setting.
+- **A visitor's address is believed only when Caddy passes it on**, so nobody can dodge the rate limits by inventing one.
+
 ## Trade-offs
 
 | Choice | What it gives | What it costs |
 |---|---|---|
+| One small server, not a serverless platform | Always awake, so no slow first visit. A fixed price | One machine to keep updated, and a restart means about a minute without service |
 | One service for the API, `/mcp` and the page | One link, one deploy, one set of rules | The parts can't be scaled separately |
 | A hand-written agent loop, not a framework | Every step is in one file that can be read and explained | Things a framework includes, such as retries and streaming, had to be written |
 | Code decides yes, edits and status messages. The model handles the rest | The risky moments behave the same every time and can be tested without a model | Those code paths know English and Hinglish patterns only |
