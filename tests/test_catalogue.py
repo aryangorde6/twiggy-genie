@@ -130,3 +130,28 @@ def test_explanations_count_dishes_before_suggestion_limits(db, make_user):
         assert city in response["note"]
     veg = search_restaurants(db, make_user(diet="veg").id, query="D0002")
     assert veg["excluded"]["DIET_CONFLICT"] == 1 and "diet" in veg["note"].lower()
+
+
+def test_search_orders_in_everyday_language(db, make_user):
+    uid = make_user(city="Mumbai").id
+
+    def dishes(**filters):
+        response = search_restaurants(db, uid, **filters)
+        assert response["restaurants"], filters
+        return [d for r in response["restaurants"] for d in r["matching_dishes"]]
+
+    assert all("Chicken" in d["name"] for d in dishes(query="chicken biryani for two"))
+    assert dishes(query="biryani under 300")
+    assert all(d["veg_type"] == "nonveg" for d in dishes(query="non-veg biryani"))
+    for mood in ("less spicy", "not spicy", "mild"):
+        assert all(d["spice_level"] <= 2 for d in dishes(query=f"{mood} biryani"))
+    assert all(d["jain_friendly"] for d in dishes(query="a jain lunch"))
+    for term in ("no", "without"):
+        assert all("Egg" not in d["name"] for d in dishes(query=f"biryani {term} egg"))
+    assert all("Paneer" in d["name"] for d in dishes(query="panner biriyani"))
+    assert dishes(cuisine="South-Indian")
+    assert dishes(cuisine="chinese food")
+    partial = search_restaurants(db, uid, query="chicken biryani dragonfruit")
+    assert partial["restaurants"] and "closest" in partial["note"].lower()
+    missing = search_restaurants(db, uid, query="Spice House 7")
+    assert not missing["restaurants"] and "Spice House 7" in missing["note"]
