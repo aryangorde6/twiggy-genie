@@ -1,4 +1,4 @@
-// Runs attacks.json against the live /mcp endpoint. tests/test_traps.py runs the same file.
+// Runs attacks.json and orders.json against the live /mcp endpoint. tests/test_traps.py runs the same files.
 import { h, icon } from "/js/dom.js";
 import { onSubmit } from "/js/fields.js";
 
@@ -28,27 +28,29 @@ const read = (value, path) => path.split(".").reduce((inner, key) => inner?.[key
 const fill = (args, saved) => Object.fromEntries(Object.entries(args).map(([name, value]) =>
   [name, typeof value === "string" && value.startsWith("$") ? saved[value.slice(1)] : value]));
 
-function wentAsExpected(step, answer) {
-  const matches = Object.entries(step.expect ?? {}).every(([path, value]) => read(answer, path) === value);
+function wentAsExpected(step, answer, saved) {
+  const matches = Object.entries(fill(step.expect ?? {}, saved)).every(([path, value]) => read(answer, path) === value);
   // A step with no expectation only sets the scene, so it must simply work.
   const works = step.expect || !answer.error;
   return matches && works && !(step.absent && JSON.stringify(answer).includes(step.absent));
 }
 
-async function attack({ profile, steps }) {
+async function play({ profile, steps }) {
   const tokens = { shopper: await newShopper(profile), nobody: "not-a-real-token" };
   if (steps.some((step) => step.as === "stranger")) tokens.stranger = await newShopper(profile);
   const saved = {};
   const log = [];
-  let held = true;
+  let passed = true;
   for (const step of steps) {
     const args = fill(step.with, saved);
+    const started = performance.now();
     const answer = await call(tokens[step.as ?? "shopper"], step.tool, args);
+    const ms = Math.round(performance.now() - started);
     for (const [name, path] of Object.entries(step.save ?? {})) saved[name] = read(answer, path);
-    held = held && wentAsExpected(step, answer);
-    log.push({ who: step.as ?? "shopper", tool: step.tool, args, answer });
+    passed = passed && wentAsExpected(step, answer, saved);
+    log.push({ who: step.as ?? "shopper", tool: step.tool, args, answer, ms });
   }
-  return { held, log };
+  return { passed, log };
 }
 
 function verdict(answer) {
@@ -60,20 +62,29 @@ function verdict(answer) {
   return "Done.";
 }
 
-function rowFor({ title, how }) {
+const STEP = { search_restaurants: "search", add_to_cart: "add", preview_order: "bill", place_order: "yes", track_order: "track", cancel_order: "cancel" };
+// Each step with the time it took from this browser to the server and back.
+const timeline = (log) => log.map(({ tool, ms }) => `${STEP[tool]} ${ms} ms`).join(", ");
+
+const KINDS = {
+  attack: { pass: "Held.", fail: "Broke.", say: (log) => verdict((log.findLast(({ answer }) => answer.error) ?? log.at(-1)).answer) },
+  order: { pass: "Went through.", fail: "Didn’t go through.", say: timeline },
+};
+
+function rowFor({ title, how }, kind) {
   const result = h("p", { class: "result" });
   const row = h("li", {}, h("h3", {}, title), h("p", {}, how), result);
   return {
     row,
     waiting() {
       row.className = "";
-      result.replaceChildren(h("span", { class: "spinner" }), "Attacking…");
+      result.replaceChildren(h("span", { class: "spinner" }), kind === KINDS.order ? "Ordering…" : "Attacking…");
       row.querySelector("details")?.remove();
     },
-    done({ held, log }) {
-      row.className = held ? "held" : "broke";
-      const refusal = log.findLast(({ answer }) => answer.error) ?? log.at(-1);
-      result.replaceChildren(icon(held ? "shield" : "alert"), h("b", {}, held ? "Held." : "Broke."), " ", verdict(refusal.answer));
+    done({ passed, log }) {
+      row.className = passed ? "held" : "broke";
+      const mark = kind === KINDS.order ? "check" : "shield";
+      result.replaceChildren(icon(passed ? mark : "alert"), h("span", {}, h("b", {}, passed ? kind.pass : kind.fail), " ", kind.say(log)));
       const calls = log.map(({ who, tool, args, answer }) =>
         `${who === "shopper" ? "" : `${who}: `}${tool}(${JSON.stringify(args)})\n${JSON.stringify(answer, null, 2)}`);
       row.append(h("details", {}, h("summary", {}, `See the ${log.length === 1 ? "call" : `${log.length} calls`}`),
@@ -86,8 +97,10 @@ function rowFor({ title, how }) {
   };
 }
 
-const attacks = await (await fetch("/break/attacks.json")).json();
-const jobs = attacks.map((data) => ({ data, view: rowFor(data) }));
+const load = async (name) => (await fetch(`/break/${name}.json`)).json();
+const [attacks, orders] = await Promise.all(["attacks", "orders"].map(load));
+const jobs = [...attacks.map((data) => ({ data, kind: KINDS.attack })), ...orders.map((data) => ({ data, kind: KINDS.order }))]
+  .map((job) => ({ ...job, view: rowFor(job.data, job.kind) }));
 document.getElementById("attacks").append(...Object.entries(Object.groupBy(jobs, ({ data }) => data.group)).map(([group, members]) =>
   h("section", {}, h("h2", {}, group), h("ol", {}, members.map(({ view }) => view.row)))));
 
@@ -98,12 +111,12 @@ document.getElementById("run").addEventListener("click", async ({ target }) => {
   jobs.forEach(({ view }) => view.waiting());
   const started = performance.now();
   const queue = [...jobs];
-  let held = 0;
+  const passed = new Map([[KINDS.attack, 0], [KINDS.order, 0]]);
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       try {
-        const outcome = await attack(job.data);
-        held += outcome.held;
+        const outcome = await play(job.data);
+        passed.set(job.kind, passed.get(job.kind) + outcome.passed);
         job.view.done(outcome);
       } catch (error) {
         job.view.failed(error);
@@ -111,8 +124,10 @@ document.getElementById("run").addEventListener("click", async ({ target }) => {
     }
   }));
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
-  score.className = held === jobs.length ? "held" : "broke";
-  score.textContent = `${held} of ${jobs.length} held, in ${seconds} seconds.`;
+  const held = passed.get(KINDS.attack);
+  const placed = passed.get(KINDS.order);
+  score.className = held + placed === jobs.length ? "held" : "broke";
+  score.textContent = `${held} of ${attacks.length} attacks held and ${placed} of ${orders.length} ordinary orders went through, in ${seconds} seconds.`;
   target.disabled = false;
 });
 
@@ -145,3 +160,13 @@ onSubmit(own, async (data) => {
 
 // Until this line a press would do nothing, so the page starts with its buttons off.
 document.querySelectorAll("main button").forEach((button) => { button.disabled = false; });
+
+// Saved by proof/shoppers.py and proof/crash.py. Last, so that nothing above waits for it.
+const count = (number) => number.toLocaleString("en-IN");
+const { shoppers, crash } = await load("proof");
+document.getElementById("proof").append(...[
+  ["Orders that should happen", `${count(shoppers.ordered_right)} of ${count(shoppers.should_order)} placed, each with the right dish, price and address`],
+  ["Orders that shouldn’t", `${count(shoppers.ordered_wrong)} of ${count(shoppers.should_not)} placed`],
+  ["Dishes shown that didn’t fit the shopper", `${count(shoppers.unfit_shown)} of ${count(shoppers.dishes_shown)}`],
+  [`Server killed ${crash.kills} times while ${crash.shoppers} people ordered`, `${crash.one_order} of ${crash.shoppers} got exactly one dinner`],
+].map(([what, result]) => h("tr", {}, h("th", { scope: "row" }, what), h("td", {}, result))));

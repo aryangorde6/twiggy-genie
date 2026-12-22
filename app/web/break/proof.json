@@ -1,0 +1,33 @@
+{
+  "crash": {
+    "shoppers": 120,
+    "kills": 3,
+    "one_order": 120,
+    "no_order": 0,
+    "two_orders": 0,
+    "heard_nothing_at_first": 49,
+    "told_by_the_retry": 33,
+    "left_guessing": 0,
+    "longest_wait_seconds": 2.3
+  },
+  "shoppers": {
+    "seed": 1,
+    "shoppers": 3000,
+    "should_order": 1468,
+    "ordered_right": 1468,
+    "should_not": 1532,
+    "ordered_wrong": 0,
+    "traps": {
+      "allergy": 361,
+      "another city": 178,
+      "closed": 158,
+      "diet": 255,
+      "no yes": 580
+    },
+    "searches": 1000,
+    "dishes_shown": 5031,
+    "unfit_shown": 0,
+    "missed": 0,
+    "median_order_ms": 90
+  }
+}

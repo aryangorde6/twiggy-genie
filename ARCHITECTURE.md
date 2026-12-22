@@ -83,6 +83,8 @@ A prompt can ask a model to wait for a yes. It can't make sure of it: a hidden i
 
 Diet, allergies, city and closed restaurants are checked again at the same moment. The shopper's row is locked first, and using the id, creating the order and emptying the cart happen in one transaction. In a test where twelve requests raced to use the same id, one order was placed.
 
+**A lost answer is not a second dinner.** The order can be saved and the answer never arrive: the phone drops, or the server dies. Sending the same id again is always safe. It is still refused, but the refusal names the order the first yes placed, so nobody has to guess whether to order again. `proof/crash.py` kills the server while people order and counts what each of them got.
+
 **The database holds the core of the rule too.** Every order must point to a confirmation of the same shopper, and only one order can point to each. A bug that skipped `place_order` still couldn't store an order without a bill, or two orders from one bill.
 
 **Above ₹2,000 or over the shopper's own budget, one yes is not enough.** The first `place_order` places nothing. It returns the reason and a second id, and only that one completes the order.
@@ -133,7 +135,7 @@ On top of that, lines that look like instructions are taken out of the descripti
 
 **A spoken yes** goes through the same check as a typed one. Three things come before it. The microphone opens only when it is pressed, and never while Genie is talking. Genie reads the bill from the server's figures, in words that contain no yes. With a bill on the screen, spoken words wait 2.5 seconds beside a Stop button before they are sent.
 
-The "Try to break it" page (`/break/`) runs 22 attacks on these rules from the visitor's own browser. `tests/test_traps.py` runs the same list, and also takes guardrails away to make sure the attacks notice.
+The "Try to break it" page (`/break/`) runs 22 attacks on these rules from the visitor's own browser, and 5 ordinary orders that have to go through, because a shop that refused everybody would hold against every attack. `tests/test_traps.py` runs the same lists, and also takes guardrails away to make sure the attacks notice. `proof/shoppers.py` asks the same question 3,000 times, with a referee that shares no code with the app.
 
 ## Data model
 
@@ -185,6 +187,7 @@ The web page follows an order over server-sent events. Each connection starts wi
 | One region is too busy for the model | The same model answers from the next region. Nobody notices |
 | The model is down, slow or out of quota everywhere | Genie says so and carries on in **basic mode**: the same search, guardrails, bill and yes, without the model |
 | One visitor sends a lot of messages | They reach their own daily limit and get basic mode. Everyone else is unaffected |
+| The server dies, or the signal drops, right after a yes | Nothing is half done: the order, the used id and the empty cart are saved together or not at all. The same yes sent again either places the order or names the one it already placed |
 | The browser tab closes in the middle of an answer | The server still finishes that turn, so the chat isn't stuck |
 | The database has dropped an idle connection | The connection is tested before use and replaced |
 | Nothing matches the search | The reason, how many dishes were left out and why, and up to three safe alternatives within the same limits |
@@ -228,6 +231,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 
 ## Known limits
 
+- **A chat waits after a crash.** If the server dies in the middle of an answer, that chat accepts the next message only after 90 seconds. Orders and carts are not affected, and a new chat works at once.
 - **Voice has been checked in Chrome only.** Safari should work with the same code, but nobody has tried it there yet.
 - **Distance is measured from the city centre.** The address is a line of text and isn't turned into coordinates.
 - **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
@@ -252,4 +256,5 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/api/` | Accounts, the Commerce API, the chat stream and security headers |
 | `app/web/` | The web page and the "Try to break it" page |
 | `evals/` | The sample-intent runner and the prompt-only comparison |
+| `proof/` | 3,000 simulated shoppers with their own referee, and the test that kills the server |
 | `tests/` | The test suite, on SQLite or Postgres |

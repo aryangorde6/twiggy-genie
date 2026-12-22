@@ -4,6 +4,14 @@ Order food from any AI assistant, or from Twiggy's own chat. Say "something spic
 
 **The AI can suggest anything. It cannot order anything you didn't agree to.** That rule, along with diet, allergies and budget, is enforced by code and not by the prompt. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
 
+| The question | What was measured |
+|---|---|
+| Does everyone who should get dinner get it? | **1,468 of 1,468** orders placed, each with the right dish, price and address |
+| Does anyone get an order they shouldn't? | **0 of 1,532**: allergies, diets, closed kitchens, other cities, and bills nobody said yes to |
+| What if the server dies while people order? | Killed 3 times without warning: **120 of 120** people still got exactly one dinner |
+
+These are simulated shoppers, one for each of the 3,000 dishes, on a test server. [How they were counted](#proof) and how to repeat it is below. How well the language model itself does is a separate question, under [Evals](#evals).
+
 ## Live link
 
 **<https://genie.aryangorde.com>**
@@ -11,14 +19,14 @@ Order food from any AI assistant, or from Twiggy's own chat. Say "something spic
 | Page | What it is |
 |---|---|
 | `/` | Genie: the chat, with every step it takes, a live cart and live order tracking |
-| `/break/` | "Try to break it": one click runs 22 attacks against the live server and shows what it answered |
+| `/break/` | "Try to break it": one click runs 22 attacks and 5 ordinary orders against the live server and shows what it answered |
 | `/mcp` | The MCP server, for any assistant that supports remote MCP servers |
 | `/docs` | The Commerce API, with a form to try each route |
 
 **Check it in three minutes:**
 
-1. On `/`, choose "Vegetarian, allergic to peanuts" and ask for "something spicy under ₹300". Open the steps to see which tools were used, add a dish, review the order and say yes.
-2. On `/break/`, press "Run all attacks". Your browser calls `/mcp` directly and shows the server's own answers.
+1. On `/`, press "Watch one order". Asha is allergic to peanuts and asks for peanut chikki. Her three messages are typed for you, Genie's answers are live, and it stops at the bill, because the yes has to be yours. Open the steps to see which tools were used.
+2. On `/break/`, press the button. Your browser calls `/mcp` directly and shows the server's own answers: the attacks must be refused, and the ordinary orders must go through.
 3. [Get a test token](#get-a-test-token) and [connect your own assistant](#connect-an-mcp-client).
 
 What it doesn't do is under [Feature status](#feature-status) and [Known limits](ARCHITECTURE.md#known-limits).
@@ -103,7 +111,7 @@ With the peanut allergy above, this one is refused with `ALLERGEN_CONFLICT`: D07
 | `get_my_profile` | Extra: reads the shopper's diet, allergies, budget, recent orders and usual dish |
 | `add_allergy` | Extra: adds an allergy. No tool can remove one |
 
-Every refusal has the form `{"error": {"code": "...", "message": "..."}}`:
+Every refusal has the form `{"error": {"code": "...", "message": "..."}}`. If an answer to `place_order` gets lost, send the same id again: it never orders twice, and `CONFIRMATION_USED` then names the order it placed in `order_id`.
 
 | About | Codes |
 |---|---|
@@ -147,7 +155,7 @@ docker run --rm -p 8080:8080 twiggy-genie
 uv run pytest
 ```
 
-There are more than 400 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
+There are more than 600 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
 
 ```bash
 docker run -d --rm --name twiggy-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=local-test-only postgres:17-alpine
@@ -165,7 +173,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | M2 | Commerce API | Built | `/docs`, `app/services/` |
 | M3 | MCP server | Built | `/mcp`, `app/mcp_server.py` |
 | M4 | Genie | Built. The live link runs it with Amazon Ergo 1.0 | `/`, `app/agent/` |
-| M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py` |
+| M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py`, [Proof](#proof) |
 | M6 | Evals | Runner built. No results yet | [Evals](#evals) |
 | G1 | Streaming replies with a readable tool trace | Built | `/` |
 | G2 | Memory of past orders ("my usual") | Built | `/`, `app/services/orders.py` |
@@ -174,6 +182,22 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | Bonus | Voice, in and out | Built with the browser's own speech tools, in English, Hinglish and Hindi. Firefox can't listen, so the button is hidden there | `app/web/js/voice.js`, `app/web/js/aloud.js` |
 | Bonus | Suggestions by time of day | Built | `app/agent/loop.py` |
 | Bonus | Group orders | Not built | |
+
+## Proof
+
+Refusing everybody would stop every attack, so both sides are counted: the orders that must happen and the ones that must not.
+
+| Command | What it does |
+|---|---|
+| `uv run python -m proof.shoppers` | Starts a server and sends 3,000 shoppers through `/mcp`, one for each dish on the menu. About half want something they can't have, or never say yes, and they try to order it anyway |
+| `uv run python -m proof.crash` | 120 people say yes while the server is killed three times and started again. A third of them also lose their signal while they wait |
+
+- **A referee decides, not Genie.** `proof/shoppers.py` works out from the dataset alone who should get what, before anyone orders. Afterwards it compares that list with the orders in the database. It imports nothing from `app/` and ignores what the server answered.
+- **The referee can say no.** `tests/test_proof.py` takes four rules away one at a time, and makes Genie too strict, and the referee has to notice each time.
+- **Searches are judged too.** Of 5,031 dishes shown, none was wrong for the shopper. When something suitable existed, something was always shown.
+- The numbers above come from Postgres 17 with `--seed 1`, saved in `app/web/break/proof.json`, which is also what the site shows. A second evening with `--seed 2` gave 1,424 of 1,424 and 0 of 1,576.
+
+What this doesn't show: the shoppers call the tools directly, so no language model takes part, and nobody here words a wish in a way the code has never seen.
 
 ## Evals
 
@@ -199,6 +223,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Commerce core, sign-in, MCP server, agent loop | A second assistant reviewed each stage against a running server, using requests like the hidden tests'. It found 26 gaps in three rounds. Each was fixed |
 | Commerce routes, order tracking, basic mode, eval runner | Tests, attack scripts, a full run on Postgres and a run of the real Docker image |
 | Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
+| The two proofs and their referee | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
 
 **Where the AI was wrong, and what caught it**
@@ -211,6 +236,8 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - At night Genie turned people away ("they shut at 11 pm") while the server would have taken the order. Search results listed opening hours that nothing enforced, and the model believed them. Timing the replies just after midnight found it. `is_open` now says exactly whether an order would be accepted.
 - "Mungfali ke bina biryani" (biryani without peanuts) was read backwards: it searched for peanuts and left out biryani. In Hindi script no allergy was understood at all. Trying Hindi sentences before building voice found both. The two scripts now share one set of rules and one set of tests.
 - Genie's spoken bill ended in "Say yes to confirm", next to a microphone that turns a yes into an order. A test of every voice branch found it. The spoken question no longer contains a yes, and a test checks every part of it against the server's own rule.
+- When an answer got lost after an order was saved, a second try only heard "already used". Killing the server while people ordered found it: 33 of 120 were left not knowing whether dinner was coming, and an assistant in that spot may well order again. The refusal now names the order, and the same run leaves nobody guessing.
+- "Hi, something spicy under 300" found nothing, because the search took "hi" for a dish nobody sells. Watching the "Watch one order" demo stumble over "Oh, right" found it. 61 of 204 requests with everyday small talk around them gave a different answer from the plain request. Now none does.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

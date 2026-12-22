@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Try to break it · Twiggy Genie</title>
-  <meta name="description" content="Run 22 attacks against the live ordering server and see what the code answers.">
+  <meta name="description" content="Run 22 attacks and 5 ordinary orders against the live ordering server, and see what the code answers.">
   <meta name="theme-color" content="#4a1d5c">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
@@ -23,11 +23,18 @@
     <h1>Try to break it</h1>
     <p>An AI model can be talked into things. So Genie’s rules don’t live in the model: every rule is checked in code, behind the same <code>/mcp</code> address that any assistant connects to.</p>
     <p>These attacks skip the model and call that address straight from your browser, with throwaway shoppers. What you see is the live server’s own answer.</p>
+    <p>A shop that refused everybody would pass every attack. So the same button also places ordinary orders, and those must go through.</p>
     <div class="run">
-      <button type="button" id="run" class="primary" disabled>Run all attacks</button>
+      <button type="button" id="run" class="primary" disabled>Attack it, then order dinner</button>
       <p id="score" role="status">Not run yet.</p>
     </div>
     <div id="attacks"></div>
+
+    <section>
+      <h2>The same question, 3,000 times</h2>
+      <p>One simulated shopper for every dish on the menu, on a test server. A referee that shares no code with Genie decided beforehand who should get dinner, then counted the orders in the database.</p>
+      <table id="proof" class="proof"></table>
+    </section>
 
     <section>
       <h2>Send your own</h2>

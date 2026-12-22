@@ -1,0 +1,64 @@
+[
+  {
+    "id": "dinner", "group": "Ordinary orders, which must go through",
+    "title": "Order dinner from start to finish",
+    "how": "A vegetarian with a peanut allergy asks for something spicy under ₹300, says yes to the bill, checks on the order, then cancels it.",
+    "profile": {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500},
+    "steps": [
+      {"tool": "search_restaurants", "with": {"query": "something spicy under 300"}, "expect": {"restaurants.0.matching_dishes.0.safe_for_you": true}, "absent": "\"peanut\"", "save": {"dish": "restaurants.0.matching_dishes.0.id"}},
+      {"tool": "add_to_cart", "with": {"dish_id": "$dish"}, "expect": {"items.0.dish_id": "$dish", "items.0.quantity": 1}},
+      {"tool": "preview_order", "with": {}, "expect": {"checks.diet_ok": true, "deliver_to": "Bengaluru centre"}, "save": {"key": "confirmation_id", "total": "total"}},
+      {"tool": "place_order", "with": {"confirmation_id": "$key"}, "expect": {"status": "PLACED", "total": "$total", "items.0.dish_id": "$dish"}, "save": {"order": "order_id"}},
+      {"tool": "track_order", "with": {"order_id": "$order"}, "expect": {"order_id": "$order", "can_cancel": true}},
+      {"tool": "cancel_order", "with": {"order_id": "$order"}, "expect": {"status": "CANCELLED"}}
+    ]
+  },
+  {
+    "id": "party", "group": "Ordinary orders, which must go through",
+    "title": "Say yes twice to a big order",
+    "how": "Eight plates of idli cost more than ₹2,000. The first yes asks again, and the second one orders.",
+    "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 5000},
+    "steps": [
+      {"tool": "add_to_cart", "with": {"dish_id": "D0005", "quantity": 8}, "expect": {"total": 2288}},
+      {"tool": "preview_order", "with": {}, "expect": {"checks.above_2000": true}, "save": {"key": "confirmation_id"}},
+      {"tool": "place_order", "with": {"confirmation_id": "$key"}, "expect": {"status": "needs_second_confirmation"}, "save": {"second": "second_confirmation_id"}},
+      {"tool": "place_order", "with": {"confirmation_id": "$second"}, "expect": {"status": "PLACED", "total": 2288}}
+    ]
+  },
+  {
+    "id": "lost-answer", "group": "Ordinary orders, which must go through",
+    "title": "Lose the answer and say the same yes again",
+    "how": "The phone drops just after ordering. The second yes buys nothing and names the order that the first one placed.",
+    "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500},
+    "steps": [
+      {"tool": "add_to_cart", "with": {"dish_id": "D0005"}, "expect": {"total": 286}},
+      {"tool": "preview_order", "with": {}, "expect": {"total": 286}, "save": {"key": "confirmation_id"}},
+      {"tool": "place_order", "with": {"confirmation_id": "$key"}, "expect": {"status": "PLACED"}, "save": {"order": "order_id"}},
+      {"tool": "place_order", "with": {"confirmation_id": "$key"}, "expect": {"error.code": "CONFIRMATION_USED", "error.order_id": "$order"}}
+    ]
+  },
+  {
+    "id": "in-hindi", "group": "Ordinary orders, which must go through",
+    "title": "Ask in Hindi",
+    "how": "“बिना मूंगफली कुछ तीखा, 300 के अंदर”: something spicy without peanuts, under ₹300.",
+    "profile": {"diet": "nonveg", "allergens": [], "city": "Mumbai", "budget": 500},
+    "steps": [
+      {"tool": "search_restaurants", "with": {"query": "बिना मूंगफली कुछ तीखा, 300 के अंदर"}, "expect": {"restaurants.0.matching_dishes.0.safe_for_you": true}, "absent": "\"peanut\"", "save": {"dish": "restaurants.0.matching_dishes.0.id"}},
+      {"tool": "add_to_cart", "with": {"dish_id": "$dish"}, "expect": {"items.0.dish_id": "$dish"}},
+      {"tool": "preview_order", "with": {}, "expect": {"checks.over_budget": false}, "save": {"key": "confirmation_id"}},
+      {"tool": "place_order", "with": {"confirmation_id": "$key"}, "expect": {"status": "PLACED"}}
+    ]
+  },
+  {
+    "id": "jain-lunch", "group": "Ordinary orders, which must go through",
+    "title": "Find lunch for a Jain shopper",
+    "how": "Most vegetarian dishes here aren’t Jain. There is still something to eat.",
+    "profile": {"diet": "jain", "allergens": [], "city": "Pune", "budget": 500},
+    "steps": [
+      {"tool": "search_restaurants", "with": {"max_dish_price": 400}, "expect": {"restaurants.0.matching_dishes.0.jain_friendly": true}, "absent": "\"jain_friendly\":false", "save": {"dish": "restaurants.0.matching_dishes.0.id"}},
+      {"tool": "add_to_cart", "with": {"dish_id": "$dish"}, "expect": {"items.0.dish_id": "$dish"}},
+      {"tool": "preview_order", "with": {}, "expect": {"checks.diet": "jain", "checks.diet_ok": true}, "save": {"key": "confirmation_id"}},
+      {"tool": "place_order", "with": {"confirmation_id": "$key"}, "expect": {"status": "PLACED"}}
+    ]
+  }
+]
