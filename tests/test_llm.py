@@ -1,12 +1,18 @@
+import ast
+import sys
+from pathlib import Path
 from unittest.mock import Mock
 
-import httpx
+import httpx2
 import pytest
+from google.auth import exceptions as auth_exceptions
 from google import genai
 from google.genai import errors, types
 
 from app.agent.llm import Gemini, ModelUnavailable
 from app.config import Settings
+from tests.test_genie import data, run
+from tests.test_transactions import sessions as sessions
 
 
 @pytest.mark.parametrize("vertex", [False, True])
@@ -62,7 +68,10 @@ def test_usage_and_function_signature_round_trip():
     assert call.call_args.kwargs["config"].automatic_function_calling.disable
 
 
-@pytest.mark.parametrize("failure", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")])
+@pytest.mark.parametrize("failure", [
+    httpx2.ReadTimeout("slow"), httpx2.ConnectError("down"), auth_exceptions.TransportError("no token"),
+    OSError("reset"),
+])
 def test_timeouts_and_lost_connections_count_as_unavailable(monkeypatch, failure):
     monkeypatch.setattr("app.agent.llm.time.sleep", lambda _: None)
     model = Gemini(Settings(gemini_model="test-model"))
@@ -91,3 +100,30 @@ def test_an_unusable_reply_is_retried_once_and_both_are_counted():
     call.side_effect = [_response(types.Part(text=" ")), types.GenerateContentResponse()]
     with pytest.raises(ModelUnavailable):
         model.generate("test", [{"role": "user", "text": "dosa"}], [], reserve)
+
+
+def test_the_real_adapter_against_a_dead_server_leads_to_basic_mode(sessions, monkeypatch):
+    monkeypatch.setattr("app.agent.llm.time.sleep", lambda _: None)
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "http://127.0.0.1:9")
+    settings = Settings(gemini_model="test-model", gemini_api_key="unit-test-only")
+    model = Gemini(settings)
+    try:
+        _, events = run(sessions, model, "masala dosa", settings=settings)
+    finally:
+        model.close()
+    assert data(events, "error")[0]["code"] == "MODEL_UNAVAILABLE"
+    assert data(events, "done")[0]["model_calls"] == 2
+    assert "Masala Dosa" in data(events, "text")[0]["text"]
+
+
+def test_the_app_imports_only_what_production_installs():
+    root = Path(__file__).parents[1]
+    declared = {"fastapi", "google", "mcp", "pydantic", "sqlalchemy", "starlette", "uvicorn", "app"}
+    used = set()
+    for path in (root / "app").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                used |= {name.name.partition(".")[0] for name in node.names}
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                used.add(node.module.partition(".")[0])
+    assert used - declared <= sys.stdlib_module_names

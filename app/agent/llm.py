@@ -1,5 +1,6 @@
 """One model decision at a time. Only the caller may execute tools."""
 
+import logging
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
@@ -95,8 +96,7 @@ class Gemini:
 
     def generate(self, system, messages, tools, reserve) -> Reply:
         """One reply. A transient failure or an unusable answer gets a single second attempt."""
-        import httpx
-        from google.genai import errors, types
+        from google.genai import types
 
         if not self.settings.gemini_model:
             raise ModelUnavailable("Set GEMINI_MODEL to enable chat.")
@@ -117,10 +117,12 @@ class Gemini:
                 response = model.generate_content(
                     model=self.settings.gemini_model, contents=contents, config=config,
                 )
-            except (errors.APIError, httpx.TransportError) as exc:
-                # Timeouts and dropped connections arrive as transport errors, without a code.
-                code = getattr(exc, "code", None) or 503
-                if attempt or not (code == 429 or 500 <= code < 600):
+            except Exception as exc:
+                # Timeouts, lost connections and sign-in problems each have their own type, and it
+                # depends on the HTTP library underneath. Only an API refusal carries a code.
+                logging.getLogger(__name__).warning("Model call failed type=%s", type(exc).__name__)
+                code = getattr(exc, "code", None)
+                if attempt or (isinstance(code, int) and code != 429 and code < 500):
                     raise ModelUnavailable("Model service unavailable.") from None
                 time.sleep(0.5)
                 continue
