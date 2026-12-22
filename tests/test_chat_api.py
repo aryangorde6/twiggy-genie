@@ -1,0 +1,104 @@
+import json
+import secrets
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import httpx
+
+from app.agent.llm import Reply, ScriptedModel
+from app.config import Settings
+from app.models import Chat
+from tests.live import running_server
+
+
+def signup(client, email):
+    response = client.post("/api/signup", json={
+        "email": email, "password": secrets.token_urlsafe(), "diet": "veg",
+        "city": "Mumbai", "allergens": [],
+    })
+    assert response.status_code == 200
+    client.headers["Origin"] = str(client.base_url).rstrip("/")
+
+
+def send(client, message, chat_id=None):
+    payload = {"message": message, "chat_id": chat_id}
+    events = []
+    with client.stream("POST", "/api/chat", json=payload) as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        assert response.headers["cache-control"] == "no-store"
+        for line in response.iter_lines():
+            if line.startswith("event: "):
+                event = line[7:]
+            elif line.startswith("data: "):
+                assert "confirmation_id" not in line
+                events.append((event, json.loads(line[6:])))
+    assert events[-1][0] == "done"
+    return events
+
+
+def test_live_chat_sse_owns_approval_and_protects_order_history():
+    model = ScriptedModel([
+        Reply(tool="add_to_cart", arguments={"dish_id": "D0027", "quantity": 10}),
+        Reply(tool="preview_order"),
+    ])
+    with running_server(model) as (client, sessions):
+        for route in ["/api/cart", "/api/orders", "/api/orders/other", "/api/chat/other"]:
+            assert client.get(route).status_code == 401
+        signup(client, "one@example.org")
+        assert client.post("/api/chat", headers={"Origin": "https://other.example.org"},
+                           json={"message": "yes"}).status_code == 403
+        first = send(client, "add ten Medu Vadas")
+        cid = first[-1][1]["chat_id"]
+        assert all(v["chat_id"] == cid for _, v in first)
+        assert {name for name, _ in first} >= {"tool_call", "tool_result", "preview", "text", "cart"}
+        assert all("label" in v for k, v in first if k == "tool_call")
+        assert all("milliseconds" in v and "result" in v for k, v in first if k == "tool_result")
+        with sessions() as db:
+            key = db.get(Chat, (1, cid)).pending_id
+        assert client.get("/api/cart").json()["total"] > 2000
+        assert client.get("/api/orders").json()["orders"] == []
+        with httpx.Client(base_url=client.base_url, trust_env=False) as other:
+            signup(other, "two@example.org")
+            assert other.get("/api/chat/" + cid).status_code == 404
+            assert other.post("/api/chat", json={"message": "yes", "chat_id": cid}).status_code == 404
+            second = send(client, "yes", cid)
+            assert {"guardrail", "preview"} <= {name for name, _ in second}
+            assert not client.get("/api/orders").json()["orders"]
+            third = send(client, "confirm", cid)
+            order = next(v for k, v in third if k == "order_status")
+            assert order["status"] == "PLACED" and not any(k == "text" for k, _ in third)
+            path = "/api/orders/" + order["order_id"]
+            assert client.get(path).json()["total"] == order["total"]
+            assert len(client.get("/api/orders").json()["orders"]) == 1
+            assert other.get(path).status_code == 404 and other.get("/api/orders").json()["orders"] == []
+            assert other.get("/api/cart").json()["items"] == []
+            assert client.get("/api/cart").json()["items"] == []
+        history = client.get("/api/chat/" + cid)
+        assert len(history.json()["messages"]) == 6
+        if key in history.text or key in repr(model.requests):
+            raise AssertionError("Approval escaped the server")
+
+
+def test_message_limit_and_daily_model_limit_are_separate():
+    settings = Settings(chat_messages_per_minute=2, daily_model_call_limit=1)
+    with running_server(ScriptedModel([Reply(text="Hello!")]), settings) as (client, _):
+        signup(client, "limited@example.org")
+        assert ("text" in [name for name, _ in send(client, "hello")])
+        assert any(k == "error" and v["code"] == "DAILY_LIMIT" for k, v in send(client, "hello"))
+        assert client.post("/api/chat", json={"message": "hello"}).status_code == 429
+
+
+def test_static_site_headers_with_fixture(monkeypatch):
+    with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory:
+        root = Path(directory)
+        (root / "index.html").write_text("<title>Test page</title>", encoding="utf-8")
+        monkeypatch.setattr("app.main.WEB", root)
+        with running_server() as (client, _):
+            response = client.get("/")
+            assert response.status_code == 200 and "Test page" in response.text
+            csp = response.headers["content-security-policy"]
+            assert "script-src 'self';" in csp and "unsafe-inline" not in csp
+            assert response.headers["x-content-type-options"] == "nosniff"
+            assert response.headers["x-frame-options"] == "DENY"
+            assert client.get("/healthz").json() == {"status": "ok"}

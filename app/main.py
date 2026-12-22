@@ -1,33 +1,50 @@
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import sessionmaker
 from starlette.routing import Route
+from starlette.staticfiles import StaticFiles
 
-from app.api.accounts import router
+from app.agent.llm import Gemini, Model
+from app.agent.prompts import load_rules
+from app.api import accounts, chat
+from app.api.headers import SecurityHeaders
 from app.config import Settings, settings
 from app.db import SessionLocal
 from app.mcp_server import BearerEndpoint, session_manager
 from app.seed import initialize
 
 
-def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settings) -> FastAPI:
+WEB = Path(__file__).with_name("web")
+
+
+def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settings,
+               model: Model | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         with sessions() as db:
             await asyncio.to_thread(initialize, db.get_bind())
         manager = session_manager(sessions, options)
         app.state.manager = manager
-        async with manager.run():
-            yield
+        app.state.model = model if model is not None else Gemini(options)
+        app.state.rules = load_rules()
+        try:
+            async with manager.run():
+                yield
+        finally:
+            if model is None:
+                app.state.model.close()
 
     app = FastAPI(lifespan=lifespan, redirect_slashes=False)
     app.state.sessions = sessions
     app.state.settings = options
-    app.include_router(router)
+    app.add_middleware(SecurityHeaders)
+    app.include_router(accounts.router)
+    app.include_router(chat.router)
     endpoint = BearerEndpoint(sessions)
     # Mounting a subapplication would redirect the bare path to its trailing slash.
     for path in ("/mcp", "/mcp/"):
@@ -43,6 +60,8 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
     def health():
         return {"status": "ok"}
 
+    if WEB.is_dir():
+        app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app
 
 

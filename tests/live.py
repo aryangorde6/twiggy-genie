@@ -17,12 +17,12 @@ from app.main import create_app
 
 
 @contextmanager
-def running_server():
+def running_server(model=None, settings=None):
     with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory, socket.socket() as sock:
         engine = make_engine(f"sqlite:///{directory}/live.db")
         sessions = sessionmaker(engine)
-        options = Settings(mcp_allowed_hosts="127.0.0.1:*,twiggy.example.org")
-        api = create_app(sessions, options)
+        options = settings or Settings(mcp_allowed_hosts="127.0.0.1:*,twiggy.example.org")
+        api = create_app(sessions, options, model=model)
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
         server = uvicorn.Server(uvicorn.Config(
