@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from google import genai
 from google.genai import errors, types
@@ -59,3 +60,34 @@ def test_usage_and_function_signature_round_trip():
     assert contents[-2].parts[0].thought_signature == b"signature"
     assert contents[-1].parts[0].function_response.id == "call"
     assert call.call_args.kwargs["config"].automatic_function_calling.disable
+
+
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")])
+def test_timeouts_and_lost_connections_count_as_unavailable(monkeypatch, failure):
+    monkeypatch.setattr("app.agent.llm.time.sleep", lambda _: None)
+    model = Gemini(Settings(gemini_model="test-model"))
+    model.client = Mock()
+    model.client.models.generate_content.side_effect = failure
+    with pytest.raises(ModelUnavailable):
+        model.generate("test", [{"role": "user", "text": "dosa"}], [], Mock())
+    assert model.client.models.generate_content.call_count == 2
+
+
+def _response(*parts, finish="STOP"):
+    return types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(parts=list(parts)), finish_reason=finish)],
+        usage_metadata=types.GenerateContentResponseUsageMetadata(prompt_token_count=10),
+    )
+
+
+def test_an_unusable_reply_is_retried_once_and_both_are_counted():
+    model = Gemini(Settings(gemini_model="test-model"))
+    model.client = Mock()
+    call = model.client.models.generate_content
+    call.side_effect = [_response(finish="MALFORMED_FUNCTION_CALL"), _response(types.Part(text="Dosa."))]
+    reserve = Mock()
+    reply = model.generate("test", [{"role": "user", "text": "dosa"}], [], reserve)
+    assert reply.text == "Dosa." and reply.input_tokens == 20 and reserve.call_count == 2
+    call.side_effect = [_response(types.Part(text=" ")), types.GenerateContentResponse()]
+    with pytest.raises(ModelUnavailable):
+        model.generate("test", [{"role": "user", "text": "dosa"}], [], reserve)

@@ -94,6 +94,8 @@ class Gemini:
             self.client.close()
 
     def generate(self, system, messages, tools, reserve) -> Reply:
+        """One reply. A transient failure or an unusable answer gets a single second attempt."""
+        import httpx
         from google.genai import errors, types
 
         if not self.settings.gemini_model:
@@ -108,30 +110,34 @@ class Gemini:
             max_output_tokens=2048,
         )
         contents = _contents(messages)
+        used = {"input_tokens": 0, "output_tokens": 0}
         for attempt in range(2):
             reserve()
             try:
                 response = model.generate_content(
                     model=self.settings.gemini_model, contents=contents, config=config,
                 )
-                break
-            except errors.APIError as exc:
-                if attempt or not (exc.code == 429 or 500 <= exc.code < 600):
+            except (errors.APIError, httpx.TransportError) as exc:
+                # Timeouts and dropped connections arrive as transport errors, without a code.
+                code = getattr(exc, "code", None) or 503
+                if attempt or not (code == 429 or 500 <= code < 600):
                     raise ModelUnavailable("Model service unavailable.") from None
                 time.sleep(0.5)
-
-        usage = response.usage_metadata
-        counts = {
-            "input_tokens": (usage.prompt_token_count or 0) if usage else 0,
-            "output_tokens": ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0))
-            if usage else 0,
-        }
-        content = response.candidates[0].content if response.candidates else None
-        parts = content.parts or [] if content else []
-        for part in parts:
-            if call := part.function_call:
-                return Reply(
-                    tool=call.name, arguments=call.args or {}, signature=part.thought_signature,
-                    call_id=call.id, **counts,
+                continue
+            if usage := response.usage_metadata:
+                used["input_tokens"] += usage.prompt_token_count or 0
+                used["output_tokens"] += (
+                    (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
                 )
-        return Reply(text="".join(p.text for p in parts if p.text and not p.thought), **counts)
+            content = response.candidates[0].content if response.candidates else None
+            parts = content.parts or [] if content else []
+            for part in parts:
+                if call := part.function_call:
+                    return Reply(
+                        tool=call.name, arguments=call.args or {},
+                        signature=part.thought_signature, call_id=call.id, **used,
+                    )
+            text = "".join(p.text for p in parts if p.text and not p.thought).strip()
+            if text:
+                return Reply(text=text, **used)
+        raise ModelUnavailable("The model returned nothing usable twice.")
