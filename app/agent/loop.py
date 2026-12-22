@@ -133,12 +133,23 @@ class Genie:
         message = self.turn.message.casefold().strip(" .!")
         quantity = re.search(r"\bmake (?:it|that) (\d{1,3}|one|two|three|four|five|do|teen)$", message)
         remove = re.fullmatch(r"remove (?:the )?([\w ]+?)(?: from (?:my |the )?cart)?", message)
-        swap = re.fullmatch(r"swap (?:the )?([\w ]+) for something (?:less spicy|mild)", message)
+        swap = re.fullmatch(r"swap (?:the )?([\w ]+?)(?: for something (?:less spicy|mild))?", message)
         if not (quantity or remove or swap):
             return False
         cart = yield from self._tool("view_cart")
         if "error" in cart:
             yield from self.say(cart["error"]["message"])
+            return True
+        if not cart["items"]:
+            self.asked = True
+            question = "Your cart is empty. Which dish did you mean?"
+            if quantity:
+                question = f"{quantity[1].capitalize()} of what?"
+            yield from self.say(question)
+            return True
+        if swap and " for " not in message:
+            self.asked = True
+            yield from self.say("Which dish should I swap it for?")
             return True
         target = (remove or swap)[1] if not quantity else ""
         items = [item for item in cart["items"] if target in item["name"].casefold()]

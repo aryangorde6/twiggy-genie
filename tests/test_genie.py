@@ -243,3 +243,11 @@ def test_hinglish_cart_preview_keeps_the_exact_total_and_address(sessions):
     text = data(answer, "text")[0]["text"]
     assert all(piece in text for piece in ["₹343", "Centre", "40 minute", "haan"])
     assert "ka total" in text
+
+
+@pytest.mark.parametrize("message", ["make it two", "remove the dal", "swap the paneer"])
+def test_empty_edit_asks_one_question(sessions, message):
+    cid, reply = run(sessions, ScriptedModel([]), message)
+    assert data(reply, "text")[0]["text"].count("?") == 1
+    with sessions() as db:
+        assert db.get(Chat, (1, cid)).asked
