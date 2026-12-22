@@ -44,6 +44,7 @@ class CartSnapshot:
     prep: int
     travel: int
     conflicts: list[str]
+    restaurant_name: str | None = None
 
     @property
     def total(self) -> int:
@@ -61,6 +62,7 @@ class CartSnapshot:
             warnings.append(allergen_warning(unknown))
         return {
             "restaurant_id": self.cart.restaurant_id if self.cart else None,
+            "restaurant_name": self.restaurant_name,
             "items": self.items,
             "total": self.total,
             "eta_minutes": self.eta_minutes,
@@ -98,7 +100,7 @@ def read_cart(db: Session, user: User, at: datetime) -> CartSnapshot:
             "unit_price": dish.price,
             "line_total": dish.price * line.quantity,
         })
-    return CartSnapshot(cart, items, prep, travel, list(dict.fromkeys(conflicts)))
+    return CartSnapshot(cart, items, prep, travel, list(dict.fromkeys(conflicts)), restaurant.name)
 
 
 def view_cart(db: Session, user_id: int) -> dict:

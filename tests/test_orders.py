@@ -242,3 +242,19 @@ def test_exact_threshold_and_preview_reasons_agree_with_checkout(db, make_user):
     step = place_order(db, uid, preview["confirmation_id"])
     assert step["status"] == "needs_second_confirmation"
     assert step["reason"] in preview["message_for_user"]
+
+
+def test_order_details_survive_cart_and_profile_changes(db, make_user):
+    user = make_user(budget=2000)
+    uid = user.id
+    cart = add_to_cart(db, uid, "D0001", 2)
+    assert cart["restaurant_name"] == "Chaat Hub 1"
+    key = preview_order(db, uid)["confirmation_id"]
+    order = place_order(db, uid, key)
+    assert view_cart(db, uid)["restaurant_name"] is None
+    user.address_text = "A different address"
+    db.get(Dish, "D0001").price += 100
+    for result in [order, track_order(db, uid, order["order_id"])]:
+        assert result["restaurant_id"] == "R001" and result["restaurant_name"] == "Chaat Hub 1"
+        assert result["items"] == cart["items"]
+        assert result["deliver_to"] == "Bengaluru centre"

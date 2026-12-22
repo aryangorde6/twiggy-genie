@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from math import ceil
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import config
@@ -15,7 +16,7 @@ from app.guardrails import (
     is_over_budget,
     unknown_allergens,
 )
-from app.models import Confirmation, Order, OrderEvent, OrderItem, User
+from app.models import Confirmation, Order, OrderEvent, OrderItem, Restaurant, User
 from app.services import common
 from app.services.cart import CartSnapshot, empty_cart, read_cart
 
@@ -135,7 +136,7 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
         ))
     db.add(OrderEvent(user_id=user.id, order_id=order.id, status="PLACED", at=at))
     empty_cart(db, snapshot.cart)
-    return _tracking(order, at)
+    return _order_details(db, order, at)
 
 
 def _tracking(order: Order, at: datetime) -> dict:
@@ -174,11 +175,34 @@ def _tracking(order: Order, at: datetime) -> dict:
     }
 
 
+def _order_details(db: Session, order: Order, at: datetime) -> dict:
+    lines = db.scalars(
+        select(OrderItem).where(OrderItem.user_id == order.user_id, OrderItem.order_id == order.id)
+        .order_by(OrderItem.dish_id)
+    )
+    return {
+        **_tracking(order, at),
+        "restaurant_id": order.restaurant_id,
+        "restaurant_name": db.get(Restaurant, order.restaurant_id).name,
+        "deliver_to": order.deliver_to,
+        "items": [
+            {
+                "dish_id": item.dish_id,
+                "name": item.name,
+                "quantity": item.quantity,
+                "unit_price": item.unit_price,
+                "line_total": item.quantity * item.unit_price,
+            }
+            for item in lines
+        ],
+    }
+
+
 def track_order(db: Session, user_id: int, order_id: str) -> dict:
     order = db.get(Order, (user_id, order_id), populate_existing=True)
     if order is None:
         return common.error("NOT_FOUND")
-    return _tracking(order, common.now())
+    return _order_details(db, order, common.now())
 
 
 def cancel_order(db: Session, user_id: int, order_id: str) -> dict:
@@ -193,4 +217,4 @@ def cancel_order(db: Session, user_id: int, order_id: str) -> dict:
     order.cancelled_at = at
     db.add(OrderEvent(user_id=user_id, order_id=order.id, status="CANCELLED", at=at))
     db.flush()
-    return _tracking(order, at)
+    return _order_details(db, order, at)
