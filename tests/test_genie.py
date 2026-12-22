@@ -251,3 +251,17 @@ def test_empty_edit_asks_one_question(sessions, message):
     assert data(reply, "text")[0]["text"].count("?") == 1
     with sessions() as db:
         assert db.get(Chat, (1, cid)).asked
+
+
+def test_answers_survive_repeated_questions_and_offers_are_not_clarifications(sessions):
+    model = ScriptedModel([Reply(text="Which cuisine?"),
+                           Reply(text="The second biryani costs ₹341. What about spice?"),
+                           Reply(tool="search_restaurants", arguments={"query": "dosa"}),
+                           Reply(text="I found two dosas. Shall I add one?")])
+    cid, _ = run(sessions, model, "food")
+    _, reply = run(sessions, model, "price?", cid)
+    assert data(reply, "text")[0]["text"] == "The second biryani costs ₹341."
+    _, offer = run(sessions, model, "show me dosas", cid)
+    assert "Shall I add" in data(offer, "text")[0]["text"]
+    with sessions() as db:
+        assert not db.get(Chat, (1, cid)).asked

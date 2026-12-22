@@ -271,13 +271,22 @@ class Genie:
                                         "Check order tracking for a verified status.")
                     return
                 if "?" in text:
-                    if self.turn.asked:
+                    text = text.split("?", 1)[0] + "?"
+                    parts = re.split(r"(?<=[.!])\s+|\n+", text)
+                    offer = bool(self.details.get("matches")) and re.search(
+                        r"\b(shall i|should i|would you like|add|order it|kar du|karun)\b",
+                        parts[-1], re.I,
+                    )
+                    if self.turn.asked and not offer:
+                        answer = " ".join(parts[:-1]).strip()
+                        if answer:
+                            yield from self.say(answer)
+                            return
                         meal = prompts.meal_at(now)
                         reason = f"{meal.capitalize()} ke liye" if self.hindi else f"For {meal} in India."
                         yield from self._alternative(reason, {"max_dish_price": profile["budget"]}, meal)
                         return
-                    self.asked = True
-                    text = text.split("?", 1)[0] + "?"
+                    self.asked = not offer
                 yield from self.say(text)
                 return
             name = reply.tool
