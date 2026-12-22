@@ -135,11 +135,11 @@ def follow(order_id: str, request: Request, uid: Shopper):
         yield "retry: 3000\n\n"
         while True:
             details, wait = await asyncio.to_thread(look)
-            if details["status"] != sent:
-                sent = details["status"]
-                yield (f"id: {sent}\nevent: order_status\n"
+            if (details["status"], details["minutes_left"]) != sent:
+                sent = details["status"], details["minutes_left"]
+                yield (f"id: {details['status']}\nevent: order_status\n"
                        f"data: {json.dumps(details, ensure_ascii=False)}\n\n")
-            if sent in FINAL or monotonic() >= deadline:
+            if details["status"] in FINAL or monotonic() >= deadline:
                 return
             await asyncio.sleep(max(0.05, min(CHECK_SECONDS, wait or CHECK_SECONDS)))
             yield ": still on its way\n\n"
