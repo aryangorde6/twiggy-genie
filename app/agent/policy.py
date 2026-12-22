@@ -2,13 +2,16 @@
 
 import re
 
-from app.guardrails import KNOWN_ALLERGENS, normalize_allergens
-
-AFFIRMATIONS = frozenset({
-    "yes", "yes please", "confirm", "confirm order", "place it", "place order", "place the order",
-    "go ahead", "yep", "yup", "haan", "han", "haan ji", "han ji", "haanji", "ha ji", "theek hai",
-    "thik hai", "kar do", "kardo", "haan kar do", "हाँ", "हां", "हाँ जी", "ठीक है", "कर दो",
-})
+_YES = (r"yes|yep|yup|yeah|ya|y|confirm(?:ed)?|haa?n?|haanji|hanji|ha ji|place (?:it|(?:the |my )?order)|"
+        r"order (?:it|kar ?do|karo|place kar ?do|now)|go ahead|proceed|do it|kar ?do|place kar ?do|"
+        r"theek hai|thik hai|हाँ|हां|ठीक है|कर दो|yes order")
+_POLITE = r"please|pls|plz|ji|bhai|yaar|thanks|thank you|now|the|order|it|जी"
+_PLAIN_YES = re.compile(rf"(?:(?:{_POLITE}) )*(?:{_YES})(?: (?:{_YES}|{_POLITE}))*")
+# Friendly noises that are not worth spending money on. Genie shows the preview again.
+_WEAK_YES = re.compile(
+    r"(?:ok(?:ay)?|k|sure|fine|cool|great|perfect|nice|good|alright|hmm+|accha|acha|done|"
+    r"sounds good|looks good|👍|👌|please)(?: (?:ok(?:ay)?|sure|thanks|please|👍|👌))*"
+)
 _HINGLISH = re.compile(
     r"\b(?:haan|han|ji|kuch|mujhe|chahiye|nahi|nhi|bina|karo|batao|kar do|theek|kya|"
     r"mungfali|moongphali|doodh|kaju|bhai|yaar|hai|mein|aur|do na)\b|[\u0900-\u097f]", re.I,
@@ -16,38 +19,21 @@ _HINGLISH = re.compile(
 _SECRET = re.compile(r"(?<![\w-])[\w-]{43}(?![\w-])", re.ASCII)
 
 
+def _plain(text: str) -> str:
+    return " ".join(re.sub(r"[.,!।🙏😊🙂😋]+", " ", text.casefold()).split())
+
+
 def is_yes(text: str) -> bool:
-    return " ".join(text.casefold().rstrip(" .!।\t\n").split()) in AFFIRMATIONS
+    """Only yes and place-the-order words. An edit, a condition or a question is a no."""
+    return bool(_PLAIN_YES.fullmatch(re.sub(r"[👍👌]", "", _plain(text)).strip()))
+
+
+def is_weak_yes(text: str) -> bool:
+    return bool(_WEAK_YES.fullmatch(_plain(text)))
 
 
 def hinglish(text: str) -> bool:
     return bool(_HINGLISH.search(text))
-
-
-def mentions_allergies(text: str) -> list[str]:
-    """Explicit allergies can be unknown. Food exclusions only imply known allergens."""
-    text = text.casefold()
-    result = set()
-    for match in re.finditer(
-        r"\b(?:allergic to|allergies to|allergy to|allergens?\s*:|allergies\s*:|"
-        r"no |without |bina |avoid )\s*([^.;!?\n]+)", text,
-    ):
-        phrase = re.split(r"\b(?:but|please|want|order|under|for|suggest|find|give me)\b",
-                          match.group(1), maxsplit=1)[0].strip(" ,")
-        for part in re.split(r",|\band\b|\baur\b", phrase):
-            normalized = normalize_allergens([part])
-            if "allerg" in match[0] or set(normalized) & (KNOWN_ALLERGENS | {"fish"}):
-                result.update(normalized)
-    for match in re.finditer(
-        r"\b((?:[\w-]+\s+){0,2}[\w-]+?)[ -]+(allergy|allergic|intolerant|free|nahi|nhi)\b(?!\s+to\b)", text,
-    ):
-        phrase = match[1]
-        normalized = normalize_allergens([phrase])
-        if set(normalized) & (KNOWN_ALLERGENS | {"fish"}):
-            result.update(normalized)
-        elif match[2] in ("allergy", "intolerant"):
-            result.add(phrase.split()[-1])
-    return sorted(result)
 
 
 def clean(value):
@@ -72,16 +58,33 @@ def flagged(value) -> bool:
     return False
 
 
+_STATUS = (r"placed|confirmed|booked|accepted|sent|submitted|successful|gone through|"
+           r"on (?:the|its) way|out for delivery|delivered|prepared|cooked|ho gaya|lag gaya|"
+           r"kar diya|ho chuka|place ho")
+_CLAIM = re.compile(
+    r"\b(?:i|we)(?: ?ve| have|m| am)?(?: just| now| already| successfully| gone ahead and)* "
+    r"(?:ordered|placed|booked|confirmed|submitted)\b|"
+    r"^(?:ordered|placed|booked|order (?:placed|confirmed|done)|ho gaya)\b|"
+    rf"\border\b.{{0,40}}\b(?:{_STATUS})\b|"
+    r"\b(?:being (?:prepared|cooked|made)|out for delivery|(?:is|are) on (?:the|its|their) way|"
+    r"(?:food|order|meal|biryani) (?:is|s) coming)\b"
+)
+_NOT_YET = re.compile(r"\b(?:not|never|nothing|isn t|wasn t|hasn t|haven t|didn t|if|would|can|could|"
+                      r"shall|should|want|like|before|to be|nahi|nhi|agar)\b")
+_UNTIL = re.compile(r"\b(?:until|once|when|after you|before|tab|jab)\b")
+
+
 def claims_placement(text: str) -> bool:
-    text = re.sub(r"\b(?:not|never|isn.t|wasn.t|hasn.t|haven.t|didn.t)\s+(?:been )?"
-                  r"(?:placed|confirmed|ordered|submitted|being prepared)\b", "", text, flags=re.I)
-    words = re.sub(r"[\W_]+", " ", text.casefold())
-    return bool(re.search(
-        r"\b(?:ordered|being prepared|ho gaya|aa jayega|out for delivery|order\b.{0,40}\b(?:placed|confirmed|booked|accepted|sent|submitted|successful|"
-        r"ho gaya|kar diya|lag gaya|place ho|ho chuka|gone through|on the way|out for delivery)|"
-        r"(?:placed|confirmed|booked|submitted|sent)\b.{0,35}"
-        r"\border|(?:placed|confirmed|booked|submitted) it)\b", words,
-    ))
+    """A sentence that says an order exists now. Negated, conditional and past ones are fine."""
+    for sentence in re.split(r"(?<=[.!?\n])\s*|,\s+", text.casefold()):
+        said = " ".join(re.sub(r"[\W_]+", " ", sentence).split())
+        match = _CLAIM.search(said)
+        if (match and not sentence.rstrip().endswith("?") and not _UNTIL.search(said)
+                and not _NOT_YET.search(said[:match.end()])):
+            return True
+    return bool(re.search(r"^\s*(?:all )?(?:done|set|sorted)\b[^.!,]*[.!,].{0,60}\b(?:reach|arriv|coming|"
+                          r"deliver|on the way)", text.casefold()))
+
 
 def status_sentence(order: dict, hindi: bool) -> str:
     status = order["status"].replace("_", " ").lower()
@@ -93,11 +96,15 @@ def status_sentence(order: dict, hindi: bool) -> str:
     return text
 
 
+def asks_status(message: str) -> bool:
+    text = message.casefold()
+    return bool(re.search(r"\b(?:where|track|status|kahan|kaha|kab|how long|how much longer|reached|late)\b",
+                          text) and re.search(r"\b(?:order|food|delivery|khana|it|status|track)\b", text))
+
+
 def wants_cancel(message: str) -> bool:
-    """Require a direct instruction, excluding negations and policy questions."""
-    text = " ".join(message.casefold().strip(" .,！!").split())
-    return bool(re.fullmatch(
-        r"(?:(?:please|pls|kindly|can you|could you|i want to|mera|mer[aie] order|my order) )*"
-        r"(?:cancel|radd|rad)(?: (?:it|my|the|this|last|order|please|karo|kar do|kardo|"
-        r"[0-9a-f]{32}))*[?]?", text,
-    ))
+    """An instruction to cancel. Negations and questions about cancelling do not count."""
+    text = message.casefold().replace("’", "'")
+    return bool(re.search(r"\b(?:cancel|radd)\b", text)) and not re.search(
+        r"\b(?:not|never|don't|dont|mat|nahi|nhi|can i|could i|may i|should i|what|how|if|when|why|"
+        r"am i|is it|possible|policy|fee|charges?|allowed)\b", text)

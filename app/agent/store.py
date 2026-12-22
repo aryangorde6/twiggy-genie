@@ -9,10 +9,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.agent.preferences import exclusions, fine_again
 from app.auth import allow_request
-from app.guardrails import IST
+from app.guardrails import IST, KNOWN_ALLERGENS, words
 from app.models import Chat, DailyCalls, Message
 from app.services import common
+from app.services.search import food_words
 
 
 class ChatError(Exception):
@@ -22,7 +24,9 @@ class ChatError(Exception):
 
 
 class DailyLimit(Exception):
-    pass
+    def __init__(self, *, personal: bool = False):
+        super().__init__()
+        self.personal = personal
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,7 @@ class Turn:
     history: list[dict]
     asked: bool
     previous_preview: str | None
+    exclusions: frozenset[str]
 
 
 def history(db: Session, uid: int, chat_id: str, limit: int | None = None) -> list[dict]:
@@ -46,6 +51,15 @@ def history(db: Session, uid: int, chat_id: str, limit: int | None = None) -> li
         {"role": row.role, "text": row.text, "details": row.details}
         for row in reversed(db.scalars(query.limit(limit)).all())
     ]
+
+
+def _left_out(db: Session, chat: Chat, message: str) -> list[str]:
+    """Carry "no paneer" through the chat. Words the menu never uses cannot be checked, so skip them."""
+    foods = exclusions(message)
+    if foods - KNOWN_ALLERGENS - {"fish"}:
+        menu = food_words(db)
+        foods = {f for f in foods if f in KNOWN_ALLERGENS | {"fish"} or menu.intersection(words(f))}
+    return sorted((set(chat.exclusions or ()) - fine_again(message)) | foods)
 
 
 def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
@@ -65,8 +79,9 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
                 raise ChatError(404, "Chat not found.")
         if chat.active_turn and chat.lease_until > now:
             raise ChatError(409, "This chat is still answering your previous message.")
+        chat.exclusions = _left_out(db, chat, message)
         turn = Turn(uid, chat.id, uuid4().hex, message, history(db, uid, chat.id, 16),
-                    chat.asked, chat.pending_id)
+                    chat.asked, chat.pending_id, frozenset(chat.exclusions))
         # Every new user turn consumes the opportunity to approve the last preview.
         chat.pending_id = None
         chat.active_turn = turn.turn_id
@@ -76,7 +91,7 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
 
 
 def finish_turn(sessions: sessionmaker, turn: Turn, text: str, details: dict,
-                pending: str | None, asked: bool) -> None:
+                pending: str | None, asked: bool, left_out: frozenset[str] | None = None) -> None:
     with sessions.begin() as db:
         common.load_user(db, turn.user_id, lock=True)
         chat = db.get(Chat, (turn.user_id, turn.chat_id))
@@ -89,22 +104,31 @@ def finish_turn(sessions: sessionmaker, turn: Turn, text: str, details: dict,
         chat.active_turn = chat.lease_until = None
         chat.asked = asked
         chat.pending_id = pending
+        if left_out is not None:
+            chat.exclusions = sorted(left_out)
         db.add(Message(
             user_id=turn.user_id, chat_id=turn.chat_id, role="assistant",
             text=text, details=details, created_at=common.now(),
         ))
 
 
-def reserve_call(sessions: sessionmaker, limit: int) -> None:
-    """Count each provider attempt, including retries, across all instances."""
-    if not limit:
-        raise DailyLimit
+def reserve_call(sessions: sessionmaker, limit: int, user_id: int | None = None,
+                 per_user: int | None = None) -> None:
+    """Count each provider attempt, including retries, across all instances.
+
+    The personal cap comes first, so one visitor can never use up the shared one.
+    """
     day = common.now().astimezone(IST).date().isoformat()
+    caps = [("all", limit)]
+    if user_id is not None and per_user is not None:
+        caps.insert(0, (f"user:{user_id}", per_user))
     with sessions.begin() as db:
         insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
-        query = insert(DailyCalls).values(day=day, calls=1).on_conflict_do_update(
-            index_elements=["day"], set_={"calls": DailyCalls.calls + 1},
-            where=DailyCalls.calls < limit,
-        ).returning(DailyCalls.calls)
-        if db.scalar(query) is None:
-            raise DailyLimit
+        for scope, cap in caps:
+            query = insert(DailyCalls).values(day=day, scope=scope, calls=1).on_conflict_do_update(
+                index_elements=["day", "scope"], set_={"calls": DailyCalls.calls + 1},
+                where=DailyCalls.calls < cap,
+            ).returning(DailyCalls.calls)
+            # Raising here also rolls back the personal count.
+            if not cap or db.scalar(query) is None:
+                raise DailyLimit(personal=scope != "all")

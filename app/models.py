@@ -200,6 +200,7 @@ class Chat(Base):
     id: Mapped[str] = mapped_column(primary_key=True)
     pending_id: Mapped[str | None]
     asked: Mapped[bool] = mapped_column(default=False)
+    exclusions: Mapped[list[str]] = mapped_column(JSON, default=list)
     active_turn: Mapped[str | None]
     lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
@@ -224,4 +225,5 @@ class DailyCalls(Base):
     __tablename__ = "daily_calls"
 
     day: Mapped[str] = mapped_column(primary_key=True)
+    scope: Mapped[str] = mapped_column(primary_key=True)
     calls: Mapped[int]
