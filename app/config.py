@@ -2,7 +2,7 @@ import os
 from ipaddress import ip_network
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
 class Settings(BaseModel):
@@ -10,6 +10,16 @@ class Settings(BaseModel):
 
     public_url: str | None = None
     trusted_proxy_cidrs: str = ""
+    gemini_model: str | None = None
+    gemini_api_key: SecretStr | None = None
+    google_genai_use_vertexai: bool = False
+    google_cloud_project: str | None = None
+    google_cloud_location: str = "global"
+    model_timeout_seconds: float = Field(default=15, gt=0, le=30)
+    daily_model_call_limit: int = Field(default=200, ge=0)
+    chat_messages_per_minute: int = Field(default=10, ge=1)
+    input_usd_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    output_usd_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     database_url: str = "sqlite:///twiggy.db"
     sim_speed: float = Field(default=1, gt=0, allow_inf_nan=False)
     enforce_open_hours: bool = False
