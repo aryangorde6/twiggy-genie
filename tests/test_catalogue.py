@@ -81,3 +81,13 @@ def test_full_menu_safe_first_and_reasons(db, make_user):
     assert by_id["D0010"]["unsafe_reasons"] == ["ALLERGEN_CONFLICT"]
     assert get_menu(db, uid, "R999")["error"]["code"] == "NOT_FOUND"
     assert get_menu(db, uid, "R002")["error"]["code"] == "OUT_OF_DELIVERY_AREA"
+
+
+def test_search_suggests_distinct_dishes_but_variant_stays_available(db, make_user):
+    uid = make_user().id
+    matches = search_restaurants(db, uid, query="R001")["restaurants"][0]["matching_dishes"]
+    assert len({d["name"].partition(" (")[0] for d in matches}) == 3
+    large = search_restaurants(db, uid, query="Mysore Masala Dosa (Large)")["restaurants"]
+    r001 = next(r for r in large if r["id"] == "R001")
+    assert [d["id"] for d in r001["matching_dishes"]] == ["D0025"]
+    assert {"D0001", "D0025"} <= {d["id"] for d in get_menu(db, uid, "R001")["dishes"]}

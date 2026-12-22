@@ -47,6 +47,7 @@ def search_restaurants(
     text = (query or "").strip().casefold()
     journeys = {rid: common.journey(user, r) for rid, r in candidates.items()}
     results = {}
+    shown = set()
     # Fastest safe match supplies the restaurant ETA. Apply limit after safety checks.
     for dish in db.scalars(dishes.order_by(Dish.prep_minutes, Dish.price, Dish.id)):
         r = candidates[dish.restaurant_id]
@@ -56,6 +57,11 @@ def search_restaurants(
             continue
         distance, travel = journeys[r.id]
         if max_eta_minutes is not None and dish.prep_minutes + travel > max_eta_minutes:
+            continue
+        # Keep the three suggestions varied. The full menu retains every size
+        # and id, and a query for a specific variant is matched before grouping.
+        choice = (r.id, dish.name.partition(" (")[0].casefold())
+        if choice in shown:
             continue
         info = dish_info(user, dish, travel)
         if not info["safe_for_you"]:
@@ -69,5 +75,6 @@ def search_restaurants(
         matches = results[r.id]["matching_dishes"]
         if len(matches) < 3:
             matches.append(info)
+            shown.add(choice)
     ranked = sorted(results.values(), key=lambda r: (-r["rating"], r["eta_minutes"], r["id"]))
     return {"restaurants": ranked[:max(0, limit)]}
