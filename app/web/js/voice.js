@@ -2,6 +2,7 @@
 //
 // The microphone is on only after a press, and never while Genie is speaking.
 import { h } from "./dom.js";
+import { genie } from "./genie.js";
 
 const byId = (id) => document.getElementById(id);
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -9,6 +10,7 @@ const speaker = window.speechSynthesis;
 const mic = byId("mic");
 const box = byId("message");
 const note = byId("voicenote");
+const caption = byId("caption");
 const tongue = byId("tongue");
 const answers = byId("answers");
 const REVIEW_MS = 2500;
@@ -25,8 +27,8 @@ let ear = null;
 let review = 0;
 let queue = [];
 
-function tell(text, stop) {
-  note.replaceChildren(text, ...(stop ? [" ", h("button", { type: "button", class: "link", onclick: stop }, "Stop")] : []));
+function tell(text, stop, mood) {
+  note.replaceChildren(...(mood ? [genie(mood)] : []), h("span", { class: "words" }, text), ...(stop ? [" ", h("button", { type: "button", class: "link", onclick: stop }, "Stop")] : []));
   note.hidden = !text;
 }
 
@@ -39,6 +41,26 @@ export function hush() {
   ear = null;
   mic.setAttribute("aria-pressed", "false");
   tell("");
+  caption.hidden = true;
+}
+
+// The sentence being spoken, with the word being spoken lit up. Voices that don't report their words
+// still get the sentence. The full answer is in the chat, so screen readers skip this.
+function follow(speech) {
+  const words = speech.text.split(/(\s+)/).map((word) => (word.trim() ? h("span", {}, word) : word));
+  speech.addEventListener("start", () => {
+    caption.replaceChildren(...words);
+    caption.hidden = false;
+  });
+  speech.addEventListener("boundary", ({ name, charIndex }) => {
+    if (name === "sentence") return;
+    let end = 0;
+    for (const word of words) {
+      end += (word.textContent ?? word).length;
+      if (typeof word === "string") continue;
+      word.classList.toggle("now", charIndex < end && charIndex >= end - word.textContent.length);
+    }
+  });
 }
 
 export function say(sentences) {
@@ -55,6 +77,7 @@ export function say(sentences) {
     const speech = new SpeechSynthesisUtterance(sentence);
     speech.lang = language;
     speech.voice = speaks(language) ?? speaks(language.slice(0, 2)) ?? null;
+    follow(speech);
     return speech;
   });
   const spoken = queue;
@@ -64,7 +87,7 @@ export function say(sentences) {
     speech.addEventListener("error", over);
     speaker.speak(speech);
   });
-  tell("Answering aloud.", hush);
+  tell("Answering aloud.", hush, "happy");
 }
 
 function listen(onWords, mustReview) {
@@ -92,7 +115,8 @@ function listen(onWords, mustReview) {
     else if (!complete) tell("Check the words, then press Send.");
     else if (mustReview()) {
       // With a bill on the screen the next words can spend money, so there is time to take them back.
-      tell(`Sending “${words}”.`, hush);
+      tell(`Sending “${words}”.`, hush, "ask");
+      note.append(h("span", { class: "countdown" }));
       review = setTimeout(() => { hush(); onWords(words); }, REVIEW_MS);
     } else {
       tell("");
@@ -101,7 +125,7 @@ function listen(onWords, mustReview) {
   });
   mic.setAttribute("aria-pressed", "true");
   byId("voice").hidden = false;
-  tell("Listening. Your browser’s speech service (Google’s in Chrome) writes it down. Twiggy gets only the text.");
+  tell("Listening. Your browser’s speech service (Google’s in Chrome) writes it down. Twiggy gets only the text.", undefined, "listen");
   ear.start();
 }
 

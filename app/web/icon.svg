@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#4a1d5c"/>
-  <path d="M16 26V11" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M16 13c0-4 3-7 8-7 0 5-3 8-8 8zM16 20c0-4-3-6.500-7.500-6.500 0 4.500 3 7 7.500 7z" fill="#fff"/>
+  <rect width="32" height="32" rx="9" fill="#4a0f4e"/>
+  <path d="M16 8.500c6.200 0 10.300 4 10 9.300-.3 5-4 7.200-7.200 8-2.200.5-3.300 1.700-6 1.600 1.600-1 1.600-1.900.2-2.600-3.500-1.200-6.800-3-7-7.400-.2-5.200 4-8.900 10-8.900z" fill="#ffb81c"/>
+  <path d="M16 8.500V6M16 6.500c.2-2 1.700-3.400 4.300-3.400 0 2.400-1.800 3.600-4.300 3.400zM15.700 7.600c-.4-1.700-1.700-2.700-3.800-2.500.2 2 1.600 2.900 3.800 2.500z" fill="#43a854" stroke="#43a854" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="12.600" cy="17" rx="1.400" ry="2" fill="#2c0b3b"/><ellipse cx="19.400" cy="17" rx="1.400" ry="2" fill="#2c0b3b"/>
+  <path d="M13.500 21.300q2.500 1.900 5 0" fill="none" stroke="#2c0b3b" stroke-width="1.200" stroke-linecap="round"/>
 </svg>

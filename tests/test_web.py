@@ -1,18 +1,23 @@
 """The web page has no build step, so these checks read the files that are served."""
 
+import json
 import re
+import shutil
+import subprocess
+from itertools import product
 from pathlib import Path
 
 import pytest
 
 from app.geo import CITY_CENTRES
-from app.guardrails import KNOWN_ALLERGENS
+from app.guardrails import KNOWN_ALLERGENS, diet_allows
 from app.tools import TOOLS
 from tests.live import running_server
 
 WEB = Path(__file__).parents[1] / "app/web"
 PAGES = {"/": WEB / "index.html", "/break/": WEB / "break/index.html"}
 SCRIPTS = sorted(WEB.rglob("*.js"))
+DISHES = json.loads((WEB.parents[1] / "data/dishes.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
@@ -64,3 +69,49 @@ def test_the_page_knows_every_tool_allergen_and_city():
     assert all(f"  {tool}: [" in trace for tool in TOOLS)
     assert all(f"{allergen}: " in words for allergen in KNOWN_ALLERGENS)
     assert all(f'"{city}"' in fields for city in CITY_CENTRES)
+
+
+def test_the_table_on_the_front_page_is_the_real_menu():
+    source = (WEB / "js/table.js").read_text(encoding="utf-8")
+    table = json.loads(re.search(r"TABLE = (\[.*?\n\]);", source, re.S)[1])
+    for name, kind, jain, allergens in table:
+        served = [dish for dish in DISHES if re.sub(r"\s*\(.*\)$", "", dish["name"]) == name]
+        assert served, name
+        assert {(dish["veg_type"], dish["jain_friendly"], *dish["allergens"]) for dish in served} == {(kind, jain, *allergens)}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node to run the page's own rule")
+def test_the_table_draws_the_same_rules_the_server_applies():
+    """The front page repeats the diet and allergy rules to draw them. It may never show a dish the server would refuse."""
+    script = f"""
+      globalThis.document = {{ createElementNS: () => ({{ setAttribute() {{}}, append() {{}} }}) }};
+      const {{ TABLE, conflict }} = await import("{(WEB / "js/table.js").as_uri()}");
+      const out = [];
+      for (const diet of ["veg", "eggetarian", "jain", "nonveg"])
+        for (const allergen of {json.dumps(["", *sorted(KNOWN_ALLERGENS)])})
+          for (const dish of TABLE) out.push([diet, allergen, dish, !conflict(dish, {{ diet, allergens: [allergen] }})]);
+      console.log(JSON.stringify(out));"""
+    answer = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=20, check=True)
+    drawn = json.loads(answer.stdout)
+    assert len(drawn) == len(list(product(range(4), range(len(KNOWN_ALLERGENS) + 1), range(8))))
+    for diet, allergen, (name, kind, jain, allergens), stays in drawn:
+        assert stays == (diet_allows(diet, kind, jain) and allergen not in allergens), (diet, allergen, name)
+
+
+def test_every_dish_on_the_menu_has_a_picture():
+    drawn = set(re.findall(r'^  "([^"]+)": \(\) =>', (WEB / "js/plates.js").read_text(encoding="utf-8"), re.M))
+    assert {re.sub(r"\s*\(.*\)$", "", dish["name"]) for dish in DISHES} == drawn
+
+
+def test_the_front_page_shows_the_saved_proof():
+    saved = json.loads((WEB / "break/proof.json").read_text())["shoppers"]
+    page = PAGES["/"].read_text(encoding="utf-8")
+    assert f"<h2>{saved['shoppers']:,} simulated shoppers" in page
+    assert re.findall(r"<dd>([\d,]+) <span>of ([\d,]+)</span></dd>", page) == [
+        (f"{saved['ordered_right']:,}", f"{saved['should_order']:,}"), (f"{saved['ordered_wrong']:,}", f"{saved['should_not']:,}")]
+
+
+def test_fonts_come_from_this_server_with_their_licence(http):
+    fonts = re.findall(r'url\("([^"]+)"\)', (WEB / "app.css").read_text())
+    assert fonts and all(font.startswith("/fonts/") and http.get(font).content[:4] == b"wOF2" for font in fonts)
+    assert "SIL Open Font License" in http.get("/fonts/OFL.txt").text

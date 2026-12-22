@@ -37,12 +37,17 @@ function route() {
   if (view === "profile") renderProfile(byId("profile"), signedOut);
 }
 
+function showLinks(signedIn) {
+  document.querySelectorAll("[data-signed-in]").forEach((link) => { link.hidden = !signedIn; });
+  document.querySelectorAll("[data-signed-out]").forEach((link) => { link.hidden = signedIn; });
+}
+
 function signedIn(profile) {
   update({ profile });
   banner.hidden = true;
   byId("welcome").hidden = true;
   byId("cart").hidden = false;
-  document.querySelectorAll("[data-signed-in]").forEach((link) => { link.hidden = false; });
+  showLinks(true);
   route();
   return Promise.all([loadCart(), openChat()]).catch(report);
 }
@@ -57,7 +62,7 @@ function signedOut() {
   history.replaceState(null, "", "/");
   document.title = "Twiggy Genie: order food by chatting";
   for (const id of ["chat", "orders", "profile", "cart"]) byId(id).hidden = true;
-  document.querySelectorAll("[data-signed-in]").forEach((link) => { link.hidden = true; });
+  showLinks(false);
   byId("welcome").hidden = false;
 }
 

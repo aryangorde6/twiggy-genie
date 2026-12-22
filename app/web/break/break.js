@@ -1,9 +1,12 @@
 // Runs attacks.json and orders.json against the live /mcp endpoint. tests/test_traps.py runs the same files.
 import { h, icon } from "/js/dom.js";
 import { onSubmit } from "/js/fields.js";
+import { genie, setMood } from "/js/genie.js";
 
 const AT_ONCE = 4;
 const score = document.getElementById("score");
+const guard = genie("idle", { whole: true });
+document.getElementById("guard").append(guard);
 
 async function post(path, body, token) {
   const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
@@ -108,6 +111,7 @@ document.getElementById("run").addEventListener("click", async ({ target }) => {
   target.disabled = true;
   score.className = "";
   score.textContent = "Running…";
+  setMood(guard, "no");
   jobs.forEach(({ view }) => view.waiting());
   const started = performance.now();
   const queue = [...jobs];
@@ -127,7 +131,9 @@ document.getElementById("run").addEventListener("click", async ({ target }) => {
   const held = passed.get(KINDS.attack);
   const placed = passed.get(KINDS.order);
   score.className = held + placed === jobs.length ? "held" : "broke";
-  score.textContent = `${held} of ${attacks.length} attacks held and ${placed} of ${orders.length} ordinary orders went through, in ${seconds} seconds.`;
+  score.replaceChildren(h("b", {}, `${held} of ${attacks.length}`), " attacks held and ", h("b", {}, `${placed} of ${orders.length}`),
+    ` ordinary orders went through, in ${seconds} seconds.`);
+  setMood(guard, held + placed === jobs.length ? "happy" : "no");
   target.disabled = false;
 });
 

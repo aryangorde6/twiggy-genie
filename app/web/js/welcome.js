@@ -1,25 +1,52 @@
 import { api } from "./api.js";
+import { send } from "./chat.js";
 import { ASHA, playDemo } from "./demo.js";
-import { h } from "./dom.js";
+import { ALLERGENS, DIETS, h } from "./dom.js";
 import { showExample } from "./example.js";
 import { onSubmit, profileFields, readProfile } from "./fields.js";
-
-const SAMPLES = [
-  { title: "Vegetarian, allergic to peanuts", detail: "Bengaluru, ₹500", diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 },
-  { title: "Jain", detail: "Mumbai, ₹400", diet: "jain", allergens: [], city: "Mumbai", budget: 400 },
-  { title: "Eats everything except shellfish", detail: "Chennai, ₹800", diet: "nonveg", allergens: ["shellfish"], city: "Chennai", budget: 800 },
-];
+import { setTable } from "./table.js";
 
 const signUp = (account) => api("/signup", { method: "POST", body: account });
 
-function throwaway({ name = "Guest", diet, allergens, city, budget }) {
+function throwaway({ name = "Guest", diet, allergens, city = "Bengaluru", budget = 500 }) {
   // Nobody signs in to this account again, so its password is random and never shown.
   const secret = crypto.randomUUID() + crypto.randomUUID();
   return { email: `guest-${crypto.randomUUID()}@guest.invalid`, password: secret, name, diet, allergens, city, budget };
 }
 
+// The first thing on the page is the thing people came for: say what you want and get an answer.
+function setUpWish(onSignedIn) {
+  const form = document.getElementById("wish");
+  const craving = document.getElementById("craving");
+  const pill = (type, name, value, label, checked) => h("label", {}, h("input", { type, name, value, checked }), label);
+  // "Everything" first, because it is the only choice that hides nothing from someone who never looks here.
+  document.getElementById("wish-diet").append(...Object.entries({ nonveg: "", ...DIETS })
+    .map(([value, label]) => pill("radio", "diet", value, value === "nonveg" ? "Everything" : label, value === "nonveg")));
+  document.getElementById("wish-allergens").append(...Object.entries(ALLERGENS)
+    .map(([value, label]) => pill("checkbox", "allergens", value, label)));
+
+  const rules = () => {
+    const data = new FormData(form);
+    return { diet: data.get("diet"), allergens: data.getAll("allergens") };
+  };
+  const show = setTable(document.getElementById("table"), (dish) => {
+    craving.value = `${dish}, please`;
+    craving.focus();
+  });
+  form.addEventListener("change", (event) => { if (event.target !== craving) show(rules()); });
+  onSubmit(form, async (data) => {
+    const wish = data.get("craving");
+    await onSignedIn(await signUp(throwaway(rules())));
+    craving.value = "";
+    send(wish);
+  });
+  form.querySelector(".primary").disabled = false;
+}
+
 export function setUpWelcome(onSignedIn) {
+  setUpWish(onSignedIn);
   showExample(document.getElementById("example"));
+  document.getElementById("endpoint").textContent = `${location.origin}/mcp`;
   const login = document.getElementById("login");
   const signup = document.getElementById("signup");
   signup.querySelector("[data-profile-fields]").replaceWith(...profileFields());
@@ -40,21 +67,6 @@ export function setUpWelcome(onSignedIn) {
     }
   });
   watch.disabled = false;
-
-  document.getElementById("samples").append(...SAMPLES.map((sample) => {
-    const button = h("button", { type: "button", class: "sample" }, h("strong", {}, sample.title), h("span", {}, sample.detail));
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      try {
-        onSignedIn(await signUp(throwaway(sample)));
-      } catch (error) {
-        button.lastChild.textContent = error.message;
-      } finally {
-        button.disabled = false;
-      }
-    });
-    return button;
-  }));
 
   onSubmit(login, async (data) => {
     const body = { email: data.get("email"), password: data.get("password") };

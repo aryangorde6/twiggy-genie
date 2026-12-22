@@ -2,7 +2,9 @@
 import { api } from "./api.js";
 import { previewCard } from "./cards.js";
 import { h, plural, rupees } from "./dom.js";
+import { genie } from "./genie.js";
 import { orderCard } from "./orders.js";
+import { dishPicture } from "./plates.js";
 import { state, update, watch } from "./state.js";
 
 const panel = document.getElementById("cart");
@@ -31,7 +33,7 @@ const setQuantity = (item, quantity) => run(async () => {
 });
 
 function itemRow(item) {
-  return h("li", { "data-dish": item.dish_id },
+  return h("li", { "data-dish": item.dish_id }, dishPicture(item.name),
     h("span", {}, item.name), h("span", { class: "price" }, rupees(item.line_total)),
     h("span", { class: "stepper" },
       h("button", { type: "button", "aria-label": `One less ${item.name}`, onclick: () => setQuantity(item, item.quantity - 1) }, "−"),
@@ -45,11 +47,12 @@ function renderCart({ cart }) {
   bar.replaceChildren(`${plural(count(cart), "item")}, ${rupees(cart.total)}`, h("span", {}, "View cart"));
   const heading = h("h2", {}, "Your cart");
   if (!cart.items.length) {
-    panel.replaceChildren(heading, h("p", {}, "Empty. Whatever you or Genie add shows up here, from one restaurant at a time."));
+    panel.replaceChildren(heading, h("div", { class: "nothing" }, genie("idle"),
+      h("p", {}, "Empty. Whatever you or Genie add shows up here, from one restaurant at a time.")));
     return;
   }
   panel.replaceChildren(heading,
-    h("p", {}, cart.restaurant_name), h("ul", { class: "items" }, cart.items.map(itemRow)),
+    h("p", { class: "venue" }, cart.restaurant_name), h("ul", { class: "items" }, cart.items.map(itemRow)),
     h("p", { class: "total" }, "Total", h("span", { class: "price" }, rupees(cart.total))),
     h("p", { class: "quiet" }, `About ${cart.eta_minutes} minutes. No fees or taxes added.`),
     ...cart.warnings.map((warning) => h("p", { class: "warning" }, warning[0].toUpperCase() + warning.slice(1))),
@@ -73,7 +76,7 @@ function showBill(preview, key) {
       return;
     }
     await loadCart();
-    panel.append(orderCard(placed));
+    panel.replaceChildren(h("h2", {}, "Your order"), orderCard(placed));
   };
   const heading = h("h2", { tabindex: -1 }, "Check your order");
   panel.replaceChildren(heading, previewCard(preview, { onYes, onChange: back }));

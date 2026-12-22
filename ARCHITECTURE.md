@@ -254,7 +254,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/agent/policy.py` | What counts as a yes, and what a reply may claim |
 | `app/agent/basic.py` | Genie without the model |
 | `app/api/` | Accounts, the Commerce API, the chat stream and security headers |
-| `app/web/` | The web page and the "Try to break it" page |
+| `app/web/` | The web page and the "Try to break it" page. `js/genie.js` draws Genie, whose face follows the events of a turn, and `js/plates.js` draws all 46 dishes on the menu, because the dataset has no photos. The typeface is Anek, served from `fonts/` with its open licence |
 | `evals/` | The sample-intent runner and the prompt-only comparison |
 | `proof/` | 3,000 simulated shoppers with their own referee, and the test that kills the server |
 | `tests/` | The test suite, on SQLite or Postgres |

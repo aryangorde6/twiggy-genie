@@ -1,5 +1,7 @@
 # Twiggy Genie
 
+![The front page. A vegetarian who can't eat peanuts has four dishes left on the table, and Genie holds up his hands at the other four.](docs/front-page.png)
+
 Order food from any AI assistant, or from Twiggy's own chat. Say "something spicy under ₹300, no peanuts, I'm vegetarian" and it finds dishes that are safe for you, shows the bill, and orders only after you say yes.
 
 **The AI can suggest anything. It cannot order anything you didn't agree to.** That rule, along with diet, allergies and budget, is enforced by code and not by the prompt. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
@@ -25,9 +27,10 @@ These are simulated shoppers, one for each of the 3,000 dishes, on a test server
 
 **Check it in three minutes:**
 
-1. On `/`, press "Watch one order". Asha is allergic to peanuts and asks for peanut chikki. Her three messages are typed for you, Genie's answers are live, and it stops at the bill, because the yes has to be yours. Open the steps to see which tools were used.
-2. On `/break/`, press the button. Your browser calls `/mcp` directly and shows the server's own answers: the attacks must be refused, and the ordinary orders must go through.
-3. [Get a test token](#get-a-test-token) and [connect your own assistant](#connect-an-mcp-client).
+1. On `/`, type what you feel like eating and press "Ask Genie". No sign-up. Tap "Vegetarian" or "peanuts" first and watch the dishes you can't eat leave the table.
+2. Press "Watch one order" there. Asha is allergic to peanuts and asks for peanut chikki. Her three messages are typed for you, Genie's answers are live, and it stops at the bill, because the yes has to be yours. Open the steps to see which tools were used.
+3. On `/break/`, press the button. Your browser calls `/mcp` directly and shows the server's own answers: the attacks must be refused, and the ordinary orders must go through.
+4. [Get a test token](#get-a-test-token) and [connect your own assistant](#connect-an-mcp-client).
 
 What it doesn't do is under [Feature status](#feature-status) and [Known limits](ARCHITECTURE.md#known-limits).
 
@@ -35,7 +38,7 @@ What it doesn't do is under [Feature status](#feature-status) and [Known limits]
 
 There is no shared password, so nobody lands in someone else's cart. Pick whichever is quickest:
 
-1. **One click:** on the front page, choose a sample shopper such as "Vegetarian, allergic to peanuts". It opens a fresh account and takes you to the chat.
+1. **No account:** on the front page, tap what you eat and what you never want, type a wish and press "Ask Genie". It opens a guest account with those rules and takes you to the chat.
 2. **Your own:** sign up with any email address and a password of 8 or more characters. Nothing is sent to the address.
 3. **For scripts and assistants:** get a test token, as below.
 
@@ -223,6 +226,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Commerce core, sign-in, MCP server, agent loop | A second assistant reviewed each stage against a running server, using requests like the hidden tests'. It found 26 gaps in three rounds. Each was fixed |
 | Commerce routes, order tracking, basic mode, eval runner | Tests, attack scripts, a full run on Postgres and a run of the real Docker image |
 | Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
+| Genie, the dish pictures and the layout | Drawn in code, then looked at on every screen at three sizes. Tests check the front page's dishes, rules and numbers against the dataset, the server's own rules and the saved proof |
 | The two proofs and their referee | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
 

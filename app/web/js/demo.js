@@ -60,5 +60,6 @@ export async function playDemo() {
 }
 
 stopButton.addEventListener("click", () => { stopDemo(); box.focus(); });
-// The first message of your own ends the note.
+// The first message of your own ends the note, and so does your yes.
 document.getElementById("composer").addEventListener("submit", () => tell(""));
+document.getElementById("messages").addEventListener("click", ({ target }) => { if (target.closest(".yes")) tell(""); });

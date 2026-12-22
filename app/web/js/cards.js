@@ -1,6 +1,7 @@
 // The three things Genie can put in front of you: dishes, a bill to approve, and an order on its way.
 import { api } from "./api.js";
 import { DIETS, allergenName, clock, foodMark, h, icon, list, rupees } from "./dom.js";
+import { dishPicture } from "./plates.js";
 import { state, update } from "./state.js";
 
 const SHOWN = 3;
@@ -25,8 +26,8 @@ function dishRow(dish, number) {
   });
   const facts = [dish.restaurant_name, `${dish.eta_minutes} min`, dish.spice_level ? `spice ${dish.spice_level} of 5` : "not spicy"];
   const contains = dish.allergens.length ? `Contains ${list(dish.allergens.map(allergenName))}` : "No listed allergens";
-  return h("li", {}, foodMark(dish.veg_type),
-    h("div", {}, h("b", {}, number ? `${number}. ${dish.name}` : dish.name), h("p", {}, facts.join(" · ")), h("p", {}, contains), problem),
+  return h("li", {}, h("span", { class: "served" }, dishPicture(dish.name), number && h("span", { class: "number" }, String(number))),
+    h("div", {}, h("h3", {}, foodMark(dish.veg_type), dish.name), h("p", {}, facts.join(" · ")), h("p", {}, contains), problem),
     h("span", { class: "price" }, rupees(dish.price)), add);
 }
 
@@ -80,7 +81,7 @@ export function previewCard(preview, { onYes, onChange }, profile = state.profil
   const body = second
     ? [h("h3", {}, "One more yes needed"), h("p", {}, `This order is ${preview.reason}, so Twiggy asks twice. Nothing is placed yet.`)]
     : [h("h3", {}, cart.restaurant_name), itemLines(cart.items, preview.total),
-      h("p", {}, `To ${preview.deliver_to}, in about ${preview.eta_minutes} minutes.`),
+      h("p", {}, "To ", h("b", {}, preview.deliver_to), `, in about ${preview.eta_minutes} minutes.`),
       h("ul", { class: "checks" },
         checks.diet !== "nonveg" && check(checks.diet_ok, `${DIETS[checks.diet]} only`),
         checks.unknown_allergens.length ? check(false, `Can’t check ${list(checks.unknown_allergens)} against the menu`)
