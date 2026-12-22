@@ -125,7 +125,7 @@ uv run uvicorn app.main:app --port 8000
 
 Open http://localhost:8000. The first start creates a SQLite file and loads the dataset, which takes a few seconds.
 
-**This works without any keys.** Genie then runs in basic mode: the same search, rules, bill and yes, without a language model. To turn the model on, copy the example file, fill in `GEMINI_MODEL` and one way to sign in, and pass the file along:
+**This works without any keys.** Genie then runs in basic mode: the same search, rules, bill and yes, without a language model. To turn the model on, copy the example file, fill in `BEDROCK_MODEL` (Amazon Bedrock) or `GEMINI_MODEL` (Gemini) and a way to sign in, and pass the file along:
 
 ```bash
 cp .env.example .env

@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
-from app.agent.llm import Gemini, Model
+from app.agent.llm import Model, configured_model
 from app.agent.prompts import load_rules
 from app.api import accounts, chat, commerce
 from app.api.headers import SecurityHeaders, docs_page
@@ -30,7 +30,7 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
             await asyncio.to_thread(initialize, db.get_bind())
         manager = session_manager(sessions, options)
         app.state.manager = manager
-        app.state.model = model if model is not None else Gemini(options)
+        app.state.model = model if model is not None else configured_model(options)
         app.state.rules = load_rules()
         try:
             async with manager.run():

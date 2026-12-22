@@ -10,6 +10,8 @@ class Settings(BaseModel):
 
     public_url: str | None = None
     trusted_proxy_cidrs: str = ""
+    bedrock_model: str | None = None
+    bedrock_regions: str = "ap-south-1"
     gemini_model: str | None = None
     gemini_api_key: SecretStr | None = None
     google_genai_use_vertexai: bool = False

@@ -118,7 +118,7 @@ def test_the_real_adapter_against_a_dead_server_leads_to_basic_mode(sessions, mo
 
 def test_the_app_imports_only_what_production_installs():
     root = Path(__file__).parents[1]
-    declared = {"fastapi", "google", "mcp", "pydantic", "sqlalchemy", "starlette", "uvicorn", "app"}
+    declared = {"boto3", "botocore", "fastapi", "google", "mcp", "pydantic", "sqlalchemy", "starlette", "uvicorn", "app"}
     used = set()
     for path in (root / "app").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

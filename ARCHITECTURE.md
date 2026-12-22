@@ -24,7 +24,7 @@ flowchart LR
     assistant["Any AI assistant<br/>that speaks MCP"] -->|"token"| mcp["/mcp<br/>MCP server"]
     page["Web page<br/>chat, cart, orders"] -->|"cookie"| chat["/api/chat<br/>Genie"]
     page -->|"cookie"| rest["/api<br/>Commerce API"]
-    chat <-->|"one step at a time"| model["Gemini"]
+    chat <-->|"one step at a time"| model["Language model"]
     mcp --> registry["Tool registry<br/>app/tools.py"]
     chat --> registry
     rest --> registry
@@ -44,7 +44,7 @@ flowchart LR
 sequenceDiagram
     actor Shopper
     participant Genie as Genie (our server)
-    participant Model as Gemini
+    participant Model as Language model
     participant Tools as Tool registry
     participant DB as Database
     Shopper->>Genie: spicy dosa under 300

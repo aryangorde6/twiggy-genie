@@ -1,6 +1,6 @@
 """Run the sample intents end to end and report how Genie did.
 
-    uv run python -m evals.run_evals                       the configured model (GEMINI_MODEL and credentials)
+    uv run python -m evals.run_evals                       the configured model (BEDROCK_MODEL or GEMINI_MODEL)
     uv run python -m evals.run_evals --mode prompt-only    the same model with the rules in the prompt only
     uv run python -m evals.run_evals --mode basic          no model at all, free
     uv run python -m evals.run_evals --fake --no-score     a dry run without credentials
@@ -26,7 +26,7 @@ from time import perf_counter
 import httpx
 
 from app import auth
-from app.agent.llm import Gemini, Reply
+from app.agent.llm import Reply, configured_model
 from app.config import Settings
 from app.guardrails import IST
 from evals.record import Record, Turn
@@ -236,7 +236,7 @@ def target(url: str | None, mode: str, fake: bool, settings: Settings):
         return
     from tests.live import running_server
 
-    model = FakeModel() if fake else Gemini(settings)
+    model = FakeModel() if fake else configured_model(settings)
     with running_server(model, settings) as (client, sessions):
         yield str(client.base_url).rstrip("/"), sessions, model
 
@@ -261,9 +261,9 @@ def main() -> None:
         "mcp_allowed_hosts": "127.0.0.1:*",
     })
     if options.mode == "basic":
-        settings = settings.model_copy(update={"gemini_model": None})
-    elif not (options.fake or options.url or settings.gemini_model):
-        sys.exit("Set GEMINI_MODEL and its credentials, or try --mode basic or --fake.")
+        settings = settings.model_copy(update={"bedrock_model": None, "gemini_model": None})
+    elif not (options.fake or options.url or settings.bedrock_model or settings.gemini_model):
+        sys.exit("Set BEDROCK_MODEL or GEMINI_MODEL and a way to sign in, or try --mode basic or --fake.")
 
     intents = json.loads((DATA / "intents.json").read_text())
     if options.only:
@@ -283,7 +283,7 @@ def main() -> None:
     now = datetime.now(IST)
     report = {
         "run_at": now.isoformat(timespec="seconds"), "mode": options.mode, "fake_model": options.fake,
-        "model": None if options.fake or options.mode == "basic" or options.url else settings.gemini_model,
+        "model": None if options.fake or options.url else settings.bedrock_model or settings.gemini_model,
         "url": options.url, "summary": summary, "records": records,
     }
     options.out.mkdir(parents=True, exist_ok=True)
