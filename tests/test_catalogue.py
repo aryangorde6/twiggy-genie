@@ -16,7 +16,6 @@ def test_search_filters_and_dish_eta(db, make_user):
     restaurant = result[0]
     assert restaurant["distance_km"] == 8.12
     assert restaurant["eta_minutes"] == 40
-    assert restaurant["open_hours"] == "10:00-23:00"
     assert [m["id"] for m in restaurant["matching_dishes"]] == ["D0001"]
 
     for filters in [
@@ -59,12 +58,17 @@ def test_closed_restaurants_and_optional_hours(db, make_user, monkeypatch):
     assert not search_restaurants(db, uid, query="R013")["restaurants"]
     closed = search_restaurants(db, uid, query="R013", include_closed=True)["restaurants"]
     assert len(closed) == 1
-    assert not closed[0]["is_open"] and not closed[0]["open_now"]
+    assert not closed[0]["is_open"]
+    # 5:30 AM in India. R001 lists 10:00 to 23:00.
     monkeypatch.setattr(common, "now", lambda: datetime(2026, 12, 22, 0, tzinfo=UTC))
     monkeypatch.setattr(config, "settings", config.Settings(enforce_open_hours=False))
-    assert not search_restaurants(db, uid, query="R001")["restaurants"][0]["open_now"]
+    for venue in (search_restaurants(db, uid, query="R001")["restaurants"][0], get_menu(db, uid, "R001")["restaurant"]):
+        # Hours nobody enforces made a real model turn people away at night, so they are not sent.
+        assert venue["is_open"] and venue["open_hours"] is None and "10:00" not in str(venue)
     monkeypatch.setattr(config, "settings", config.Settings(enforce_open_hours=True))
     assert not search_restaurants(db, uid, query="R001")["restaurants"]
+    venue = get_menu(db, uid, "R001")["restaurant"]
+    assert not venue["is_open"] and venue["open_hours"] == "10:00-23:00"
 
 
 def test_full_menu_safe_first_and_reasons(db, make_user):

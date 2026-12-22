@@ -3,12 +3,15 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.guardrails import open_now, untrusted_description
+from app import config
+from app.guardrails import taking_orders, untrusted_description
 from app.models import Dish, Restaurant, User
 from app.services import common
 
 
 def restaurant_info(restaurant: Restaurant, distance: float, at: datetime) -> dict:
+    """`is_open` is what an order would meet. Hours are left out unless they are enforced."""
+    enforced = config.settings.enforce_open_hours
     return {
         "id": restaurant.id,
         "name": restaurant.name,
@@ -17,9 +20,8 @@ def restaurant_info(restaurant: Restaurant, distance: float, at: datetime) -> di
         "rating": restaurant.rating,
         "price_band": restaurant.price_band,
         "distance_km": round(distance, 2),
-        "is_open": restaurant.is_open,
-        "open_hours": restaurant.open_hours,
-        "open_now": open_now(restaurant.is_open, restaurant.open_hours, at),
+        "is_open": taking_orders(restaurant.is_open, restaurant.open_hours, at, enforced),
+        "open_hours": restaurant.open_hours if enforced else None,
         **untrusted_description(restaurant.description),
     }
 

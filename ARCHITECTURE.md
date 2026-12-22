@@ -216,7 +216,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | The order stage is computed from the clock | No worker to run or restart, and it survives the server sleeping | It is a simulation. A real kitchen would send events |
 | `/mcp` keeps no session | Any server instance can answer any request | The server can't push updates to an outside assistant, which has to call `track_order` |
 | One lock per shopper for every change | No double orders and no lost cart edits | One person's simultaneous changes wait for each other |
-| `is_open` closes a restaurant, listed hours are only shown | Matches the dataset's own rule | A dish can be ordered at 3 AM. `ENFORCE_OPEN_HOURS` changes that |
+| `is_open` closes a restaurant, listed hours don't | Matches the dataset's own rule. The hours aren't sent to assistants either, because a model that saw them turned people away at night | A dish can be ordered at 3 AM. `ENFORCE_OPEN_HOURS` changes that |
 | A page without a framework or build step | Small, nothing to compile, easy to lock down | More code by hand than with a component library |
 
 ## Known limits

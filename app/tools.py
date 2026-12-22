@@ -123,9 +123,8 @@ class Restaurant(Model):
     rating: float
     price_band: int
     distance_km: float
-    is_open: bool
-    open_hours: str
-    open_now: bool
+    is_open: bool = Field(description="Whether it takes orders right now, at any time of day.")
+    open_hours: str | None = Field(description="Listed hours, only when they are enforced. Otherwise null.")
     description_untrusted: str
     description_note: str
     description_flagged: bool
