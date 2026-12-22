@@ -6,7 +6,7 @@ import { state, update } from "./state.js";
 const SHOWN = 3;
 const SETTLE_MS = 600;
 
-function dishRow(dish) {
+function dishRow(dish, number) {
   const problem = h("p", { class: "problem", role: "alert", hidden: true });
   const add = h("button", { type: "button", "aria-label": `Add ${dish.name} from ${dish.restaurant_name}` }, "Add");
   add.addEventListener("click", async () => {
@@ -26,7 +26,7 @@ function dishRow(dish) {
   const facts = [dish.restaurant_name, `${dish.eta_minutes} min`, dish.spice_level ? `spice ${dish.spice_level} of 5` : "not spicy"];
   const contains = dish.allergens.length ? `Contains ${list(dish.allergens.map(allergenName))}` : "No listed allergens";
   return h("li", {}, foodMark(dish.veg_type),
-    h("div", {}, h("b", {}, dish.name), h("p", {}, facts.join(" · ")), h("p", {}, contains), problem),
+    h("div", {}, h("b", {}, number ? `${number}. ${dish.name}` : dish.name), h("p", {}, facts.join(" · ")), h("p", {}, contains), problem),
     h("span", { class: "price" }, rupees(dish.price)), add);
 }
 
@@ -37,17 +37,20 @@ function whySafe(profile) {
     profile.unknown_allergens.length ? ` The menus don’t list ${list(profile.unknown_allergens)}, so ask the restaurant.` : ""));
 }
 
-export function dishCards(found, reply) {
-  const venues = found.restaurants.map((venue) => venue.matching_dishes.map((dish) => ({ ...dish, restaurant_name: venue.name })));
-  // The best dish of each place first, then the rest. When the reply names some of them, those lead.
-  const dishes = [...venues.map((menu) => menu[0]), ...venues.flatMap((menu) => menu.slice(1)), ...found.alternatives].filter(Boolean);
-  const named = dishes.filter((dish) => reply.includes(dish.name) && reply.includes(dish.restaurant_name));
-  const ordered = [...new Set([...named, ...dishes])];
+export function dishCards(found, shown) {
+  const { restaurants, alternatives } = found ?? { restaurants: [], alternatives: [] };
+  const venues = restaurants.map((venue) => venue.matching_dishes.map((dish) => ({ ...dish, restaurant_name: venue.name })));
+  // Genie's own list first, numbered so that "the first one" means the same to both sides. Without
+  // one, the best dish of each place leads.
+  const listed = new Set(shown.map((dish) => dish.id));
+  const rest = [...venues.map((menu) => menu[0]), ...venues.flatMap((menu) => menu.slice(1)), ...alternatives]
+    .filter((dish) => dish && !listed.has(dish.id));
+  const ordered = [...shown, ...rest];
   if (!ordered.length) return null;
-  const first = named.length || SHOWN;
-  const rows = h("ul", { class: "dishes" }, ordered.slice(0, first).map(dishRow));
+  const first = shown.length || SHOWN;
+  const rows = h("ul", { class: "dishes" }, ordered.slice(0, first).map((dish, n) => dishRow(dish, shown.length > 1 && n + 1)));
   const more = ordered.length > first && h("button", { type: "button", class: "link" }, `Show ${ordered.length - first} more`);
-  if (more) more.addEventListener("click", () => { rows.append(...ordered.slice(first).map(dishRow)); more.remove(); });
+  if (more) more.addEventListener("click", () => { rows.append(...ordered.slice(first).map((dish) => dishRow(dish))); more.remove(); });
   return h("div", { class: "card" }, whySafe(state.profile), rows, more);
 }
 

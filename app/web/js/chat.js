@@ -37,6 +37,7 @@ function startTurn() {
   const usage = h("p", { class: "quiet" });
   const turn = add(h("article", { class: "genie" }, trace.node, notice, reply, extras, usage));
   let found = null;
+  let shown = [];
   let offer = null;
   let basic = false;
 
@@ -51,8 +52,12 @@ function startTurn() {
       if (EXPLAINED.has(code)) trace.blocked(message);
     },
     cart: (cart) => update({ cart }),
+    dishes({ dishes }) {
+      shown = dishes;
+    },
     preview(preview) {
       found = null;
+      shown = [];
       offer = preview;
       extras.append(bill(preview));
     },
@@ -86,12 +91,12 @@ function startTurn() {
     },
     finish() {
       trace.stop();
-      const cards = found && dishCards(found, reply.textContent);
+      const cards = (found || shown.length) && dishCards(found, shown);
       if (!cards) return;
       const follow = nearBottom();
       extras.append(cards);
-      // Without the model the reply is a numbered list, and the cards below already show it.
-      if (basic) reply.textContent = reply.textContent.split(" 1. ")[0];
+      // The reply ends in a numbered list for people who read it elsewhere. Here the cards show it.
+      if (shown.length) reply.textContent = reply.textContent.split("\n1. ")[0];
       if (follow) toBottom();
     },
     fail(message) {

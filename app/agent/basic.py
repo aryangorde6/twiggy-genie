@@ -45,7 +45,7 @@ def _picked(message: str, options: list[dict]) -> tuple[dict, int] | None:
 
 
 def _listing(options: list[dict]) -> str:
-    return " ".join(
+    return "\n".join(
         f"{n}. {o['name']}, ₹{o['price']}, {o['restaurant_name']}, {o['eta_minutes']} min."
         for n, o in enumerate(options, 1)
     )
@@ -97,10 +97,10 @@ def reply(genie, profile: dict):
     if not found:
         yield from genie.no_match(result)
         return
-    genie.offer(found)
+    yield from genie.offer(found)
     meal = prompts.meal_at(common.now())
     lead = result["note"] or ("Yeh safe hain." if hindi else "These are safe for you.")
     if undecided(message):
         lead = f"{meal.capitalize()} ke liye yeh safe hain." if hindi else f"Safe picks for {meal}."
     ask = "Number bolein, jaise \"add 1\"." if hindi else 'Say a number, such as "add 1".'
-    yield from genie.say(f"{lead} {_listing(found)} {ask}")
+    yield from genie.say(f"{lead}\n{_listing(found)}\n{ask}")

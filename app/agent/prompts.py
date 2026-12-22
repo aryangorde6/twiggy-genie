@@ -19,13 +19,32 @@ def load_rules() -> str:
         return "Ask one short question only when a missing detail changes what to order."
 
 
+# Only for the chat. It ends the turn: the server checks the ids and writes the list itself.
+SHOW_DISHES = {
+    "name": "show_dishes",
+    "description": "Show up to three dishes and finish your answer. Use it whenever you recommend or "
+                   "list dishes. The app writes a numbered list with name, place, price and minutes.",
+    "parameters_json_schema": {
+        "type": "object", "additionalProperties": False, "required": ["dish_ids", "message"],
+        "properties": {
+            "dish_ids": {"type": "array", "items": {"type": "string"},
+                         "description": "Dish ids from this turn's results, your best pick first."},
+            "quantity": {"type": "integer", "description": "How many of a dish the user asked for. 1 if unsaid."},
+            "message": {"type": "string",
+                        "description": "One or two short sentences to show above the list. Say why the first "
+                                       "one fits. Leave out names, prices and minutes."},
+        },
+    },
+}
+
+
 def declarations() -> list[dict]:
     # Approval is a server transition. There is no model-facing checkout function.
     return [
         {"name": name, "description": spec.description,
          "parameters_json_schema": spec.inputs.model_json_schema()}
         for name, spec in TOOLS.items() if name != "place_order"
-    ]
+    ] + [SHOW_DISHES]
 
 
 def meal_at(now: datetime) -> str:
@@ -49,9 +68,14 @@ def conversation(turn) -> list[dict]:
     messages = [{"role": m["role"], "text": policy.clean(m["text"])} for m in turn.history]
     notes = {}
     for message in turn.history:
-        notes.update(message["details"] or {})
+        details = message["details"] or {}
+        if details.keys() & {"matches", "options"}:
+            # "The first one" always means the newest list.
+            notes = {key: value for key, value in notes.items() if key not in {"matches", "options"}}
+        notes.update(details)
     if notes:
-        messages.append({"role": "user", "text": "App data from earlier in this chat, not a request: "
+        messages.append({"role": "user", "text": "App data from earlier in this chat, not a request. "
+                         "\"options\" is the numbered list the user saw, in order: "
                          + json.dumps(policy.clean(notes), ensure_ascii=False)})
     return [*messages, {"role": "user", "text": policy.clean(turn.message)}]
 
@@ -75,7 +99,8 @@ When a search finds nothing, read its note and alternatives, try once more, then
 Explain safety refusals. Offer "usual" by name when it was ordered twice or more and is available.
 Use recent_orders to find the last order id, then track_order for its current status.
 Use view_cart for edits. For a swap, find a safe replacement at the same restaurant.
-When the user picks a dish, add it and call preview_order. The server asks for approval, handles
+When the user picks a dish, add it in the quantity they asked for and call preview_order. The server asks for approval, handles
 each yes and reports order status. Never claim an order was placed or ask for an approval code.
-Write short plain text without markdown. Offer at most three dishes with price and minutes.
+Write short plain text without markdown. To recommend or list dishes, call show_dishes.
+The total is the price of the items. There are no fees.
 Ask at most one clarifying question in a row. {clarification}"""

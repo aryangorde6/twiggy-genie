@@ -42,6 +42,7 @@ class Genie:
         self.changed = False
         self.text = ""
         self.details = {}
+        self.known = {}
         self.notice = ""
         self.declared = preferences.mentions_allergies(turn.message)
         self.left_out = set(turn.exclusions)
@@ -51,12 +52,35 @@ class Genie:
         self.text = self.notice + policy.clean(text)
         yield event("text", text=self.text)
 
-    def offer(self, dishes: list[dict]) -> None:
-        """Remember what was listed, so "the second one" still works on the next turn."""
+    def offer(self, dishes: list[dict]):
+        """Show a list and remember it, so "the second one" still works on the next turn."""
         self.details["options"] = [
             {key: dish[key] for key in ("id", "name", "price", "restaurant_name", "quantity") if key in dish}
             for dish in dishes
         ]
+        yield event("dishes", dishes=policy.clean(dishes))
+
+    def _show(self, args: dict, profile: dict):
+        """The model chooses which dishes. Their order, names, prices and minutes come from here."""
+        ids = args.get("dish_ids")
+        wanted = dict.fromkeys(str(key) for key in ids) if isinstance(ids, list) else {}
+        dishes = [self.known[key] for key in wanted if key in self.known][:3]
+        if not dishes:
+            return False
+        amount = args.get("quantity")
+        amount = max(1, min(amount, 20)) if isinstance(amount, int) else 1
+        message = str(args.get("message", ""))[:600].strip()
+        if policy.claims_placement(message):
+            yield from self._correct_status(profile)
+            return True
+        yield from self.offer([{**dish, "quantity": amount} for dish in dishes])
+        yield from self.say(f"{message}\n{basic._listing(dishes)}".strip())
+        return True
+
+    def _found(self, venue: dict, dishes: list[dict]) -> None:
+        for dish in dishes:
+            if dish["safe_for_you"]:
+                self.known[dish["id"]] = {"restaurant_name": venue.get("name"), **dish}
 
     def _reserve(self):
         if monotonic() > self.deadline:
@@ -104,6 +128,12 @@ class Genie:
         if policy.flagged(result):
             yield event("guardrail", code="UNTRUSTED_DESCRIPTION",
                         message="Instructions in restaurant text were withheld.")
+        if name == "search_restaurants" and "error" not in result:
+            for venue in result["restaurants"]:
+                self._found(venue, venue["matching_dishes"] if venue["is_open"] else [])
+            self._found({}, result["alternatives"])
+        if name == "get_menu" and result.get("delivers_to_you") and result["restaurant"]["is_open"]:
+            self._found(result["restaurant"], result["dishes"])
         if name == "search_restaurants" and result.get("restaurants"):
             # Keep references for "the first one" across turns and instances.
             # Avoid replaying whole menus or restaurant descriptions.
@@ -265,7 +295,7 @@ class Genie:
             none = "Koi safe option nahi mila." if self.hindi else "No safe alternative fits these limits."
             yield from self.say(f"{reason} {none}")
             return
-        self.offer(result["alternatives"])
+        yield from self.offer(result["alternatives"])
         dish = result["alternatives"][0]
         label = "Paas ka safe option" if self.hindi else "Closest safe option"
         yield from self.say(f"{reason} {label}: {dish['name']} ({dish['restaurant_name']}, "
@@ -288,7 +318,7 @@ class Genie:
             return
         venue = min(result["restaurants"], key=lambda r: r["distance_km"])
         dish = venue["matching_dishes"][0]
-        self.offer([{**dish, "restaurant_name": venue["name"]}])
+        yield from self.offer([{**dish, "restaurant_name": venue["name"]}])
         label = "Paas ka safe option" if self.hindi else "Closest safe option"
         yield from self.say(f"{lead} {label}: {dish['name']} ({venue['name']}, ₹{dish['price']}).")
 
@@ -389,7 +419,13 @@ class Genie:
                     raise ModelUnavailable("Empty reply.")
                 return
             name, args = reply.tool, policy.clean(reply.arguments)
-            result = yield from self.tool(name, **args)
+            if name == "show_dishes":
+                self.calls += 1
+                if (yield from self._show(args, profile)):
+                    return
+                result = common.error("NOT_FOUND", "Use dish ids from a search or menu in this turn.")
+            else:
+                result = yield from self.tool(name, **args)
             if name == "cancel_order" and "error" in result:
                 yield from self.say(result["error"]["message"])
                 return

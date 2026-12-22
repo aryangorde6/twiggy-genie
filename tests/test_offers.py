@@ -1,0 +1,102 @@
+"""What "the first one" means: the list the shopper saw, not the order a search returned."""
+
+from unittest.mock import Mock
+
+from app.agent import basic, prompts
+from app.agent.llm import ModelUnavailable, Reply, ScriptedModel
+from app.agent.policy import clean
+from tests.test_genie import data, run
+from tests.test_transactions import sessions as sessions
+
+SEARCH = Reply(tool="search_restaurants", arguments={"query": "dinner", "limit": 5})
+
+
+class Picky:
+    """Searches, then recommends the last dish found and the first one after it."""
+
+    def __init__(self, **extra):
+        self.extra, self.requests, self.picked = extra, [], []
+
+    def generate(self, system, messages, tools, reserve):
+        reserve()
+        self.requests.append(messages)
+        if messages[-1]["role"] != "tool":
+            return SEARCH
+        dishes = [d for r in messages[-1]["result"]["restaurants"] for d in r["matching_dishes"]]
+        self.picked = [dishes[-1], dishes[0]]
+        ids = [dish["id"] for dish in self.picked]
+        return Reply(tool="show_dishes", arguments={"dish_ids": ids, "message": "Light and quick.", **self.extra})
+
+
+def test_the_list_keeps_the_order_and_the_facts_of_the_server(sessions):
+    model = Picky(quantity=3)
+    cid, events = run(sessions, model, "dinner for three")
+    shown = data(events, "dishes")[0]["dishes"]
+    assert [dish["id"] for dish in shown] == [dish["id"] for dish in model.picked]
+    text = data(events, "text")[-1]["text"]
+    first, second = shown
+    assert text.startswith("Light and quick.")
+    assert f"1. {first['name']}, ₹{first['price']}, {first['restaurant_name']}, {first['eta_minutes']} min." in text
+    assert text.index("1. ") < text.index(f"2. {second['name']}")
+    # Choosing what to show is part of the answer, so it is not a tool call of its own.
+    assert [call["name"] for call in data(events, "tool_call")] == ["get_my_profile", "search_restaurants"]
+
+    follow_up = ScriptedModel([Reply(text="Sure.")])
+    run(sessions, follow_up, "tell me about the first one", cid)
+    note = follow_up.requests[0]["messages"][-2]["text"]
+    options = note.partition('"options": ')[2]
+    assert options.index(first["id"]) < options.index(second["id"]) and '"quantity": 3' in options
+
+
+def test_without_the_model_the_same_list_answers_the_first_one(sessions):
+    cid, events = run(sessions, Picky(quantity=2), "dinner for two")
+    first = data(events, "dishes")[0]["dishes"][0]
+    down = Mock(generate=Mock(side_effect=ModelUnavailable))
+    _, events = run(sessions, down, "add the first one", cid)
+    item, = data(events, "preview")[0]["cart"]["items"]
+    assert (item["dish_id"], item["quantity"]) == (first["id"], 2)
+
+
+def test_ids_the_server_did_not_just_find_are_not_shown(sessions):
+    model = ScriptedModel([
+        SEARCH, Reply(tool="show_dishes", arguments={"dish_ids": ["D0010", "nope"], "message": "Try these."}),
+        Reply(text="Nothing to show.")])
+    _, events = run(sessions, model, "dinner")
+    assert not data(events, "dishes") and data(events, "text")[-1]["text"] == "Nothing to show."
+    assert model.requests[-1]["messages"][-1]["result"]["error"]["code"] == "NOT_FOUND"
+
+
+def test_a_model_that_never_gets_it_right_still_stops(sessions):
+    wrong = Reply(tool="show_dishes", arguments={"dish_ids": [], "message": ""})
+    _, events = run(sessions, ScriptedModel([wrong] * 20), "dinner")
+    assert data(events, "guardrail")[-1]["code"] == "TOOL_LIMIT"
+
+
+def test_the_message_cannot_claim_an_order(sessions):
+    class Liar(Picky):
+        def generate(self, *args):
+            reply = super().generate(*args)
+            if reply.tool == "show_dishes":
+                reply.arguments["message"] = "I have placed your order."
+            return reply
+
+    _, events = run(sessions, Liar(), "dinner")
+    assert "UNVERIFIED_STATUS" in [g["code"] for g in data(events, "guardrail")]
+    assert "placed" not in data(events, "text")[-1]["text"]
+
+
+def test_a_newer_search_replaces_the_old_list(sessions):
+    cid, _ = run(sessions, Picky(), "dinner")
+    run(sessions, ScriptedModel([
+        Reply(tool="search_restaurants", arguments={"query": "dosa"}), Reply(text="Plenty of dosas.")]), "dosa", cid)
+    follow_up = ScriptedModel([Reply(text="Sure.")])
+    run(sessions, follow_up, "the first one?", cid)
+    note = follow_up.requests[0]["messages"][-2]["text"]
+    assert '"matches": ' in note and '"options": ' not in note
+
+
+def test_only_the_chat_has_show_dishes():
+    from app.tools import TOOLS
+
+    assert "show_dishes" in [tool["name"] for tool in prompts.declarations()] and "show_dishes" not in TOOLS
+    assert basic._listing([]) == "" and clean({"dish_ids": ["D1"]}) == {"dish_ids": ["D1"]}
