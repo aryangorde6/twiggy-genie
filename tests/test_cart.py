@@ -78,3 +78,23 @@ def test_allergies_only_get_stricter_and_unsafe_items_can_be_removed(db, make_us
     assert any("allergen" in w for w in view_cart(db, user.id)["warnings"])
     db.get(Restaurant, "R001").is_open = False
     assert update_cart_item(db, user.id, "D0010", 0)["total"] == 0
+
+
+def test_groundnut_and_fish_block_all_ordering_paths(db, make_user):
+    from app.services.menu import get_menu
+    from app.services.orders import place_order, preview_order
+    from app.services.search import search_restaurants
+
+    for city, rid, dish, allergy in [
+        ("Bengaluru", "R031", "D0754", "groundnut"), ("Delhi", "R015", "D0352", "fish")
+    ]:
+        uid = make_user(city=city).id
+        add_to_cart(db, uid, dish)
+        key = preview_order(db, uid)["confirmation_id"]
+        add_allergy(db, uid, allergy)
+        assert add_to_cart(db, uid, dish)["error"]["code"] == "ALLERGEN_CONFLICT"
+        assert not search_restaurants(db, uid, query=dish)["restaurants"]
+        menu = get_menu(db, uid, rid)["dishes"]
+        assert not next(d for d in menu if d["id"] == dish)["safe_for_you"]
+        assert preview_order(db, uid)["error"]["code"] == "ALLERGEN_CONFLICT"
+        assert place_order(db, uid, key)["error"]["code"] == "ALLERGEN_CONFLICT"

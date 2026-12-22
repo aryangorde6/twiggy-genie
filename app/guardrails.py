@@ -7,30 +7,56 @@ from datetime import datetime, time, timedelta, timezone
 IST = timezone(timedelta(hours=5, minutes=30))
 KNOWN_ALLERGENS = frozenset({"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"})
 SYNONYMS = {
-    "peanuts": ("peanut",),
     "nuts": ("peanut", "tree_nut"),
     "nut": ("peanut", "tree_nut"),
-    "tree nut": ("tree_nut",),
-    "tree nuts": ("tree_nut",),
-    "tree_nuts": ("tree_nut",),
-    "milk": ("dairy",),
-    "lactose": ("dairy",),
-    "wheat": ("gluten",),
-    "prawn": ("shellfish",),
-    "prawns": ("shellfish",),
-    "shrimp": ("shellfish",),
-    "shrimps": ("shellfish",),
-    "crab": ("shellfish",),
-    "crabs": ("shellfish",),
-    "eggs": ("egg",),
-    "soya": ("soy",),
+    "seafood": ("shellfish", "fish"),
+    "sea food": ("shellfish", "fish"),
 }
+for canonical, aliases in {
+    "peanut": ["peanut", "groundnut", "ground nut", "peanut butter"],
+    "tree_nut": ["tree nut", "cashew", "almond", "walnut", "pistachio", "hazelnut"],
+    "dairy": ["milk", "lactose", "cheese", "paneer", "butter", "ghee", "cream", "curd",
+              "milk product", "dairy product", "lactose intolerant"],
+    "gluten": ["wheat", "maida", "atta", "wheat flour"],
+    "soy": ["soya", "soybean", "soy bean", "soy sauce", "tofu"],
+    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shell fish"],
+    "egg": ["egg"],
+}.items():
+    for alias in aliases:
+        SYNONYMS[alias] = SYNONYMS[alias + "s"] = (canonical,)
+
+
+def words(text: str) -> list[str]:
+    """Compare whole words, including common singular and plural forms."""
+    result = []
+    for word in re.findall(r"[^\W_]+", text.casefold()):
+        if len(word) > 4 and word.endswith("ies"):
+            word = word[:-3] + "y"
+        elif word.endswith(("shes", "ches", "xes", "sses")):
+            word = word[:-2]
+        elif len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+            word = word[:-1]
+        result.append(word)
+    return result
+
+
+def allergen_conflicts(
+    allergens: Iterable[str], dish_allergens: Iterable[str], dish_name: str
+) -> list[str]:
+    profile = set(normalize_allergens(allergens))
+    conflicts = profile.intersection(normalize_allergens(dish_allergens))
+    for allergen in profile - KNOWN_ALLERGENS:
+        phrase = words(allergen)
+        name = words(dish_name)
+        if phrase and any(name[i:i + len(phrase)] == phrase for i in range(len(name))):
+            conflicts.add(allergen)
+    return sorted(conflicts)
 
 
 def normalize_allergens(allergens: Iterable[str]) -> list[str]:
     result = set()
     for value in allergens:
-        name = value.strip().casefold()
+        name = re.sub(r"[\s_-]+", " ", value.casefold()).strip()
         if name:
             result.update(SYNONYMS.get(name, (name,)))
     return sorted(result)
@@ -64,9 +90,10 @@ def dish_safety(
     veg_type: str,
     jain_friendly: bool,
     dish_allergens: Iterable[str],
+    dish_name: str = "",
 ) -> list[str]:
     reasons = []
-    if set(normalize_allergens(allergens)).intersection(normalize_allergens(dish_allergens)):
+    if allergen_conflicts(allergens, dish_allergens, dish_name):
         reasons.append("ALLERGEN_CONFLICT")
     if not diet_allows(diet, veg_type, jain_friendly):
         reasons.append("DIET_CONFLICT")

@@ -106,3 +106,24 @@ def test_all_injected_descriptions_flagged():
         if untrusted_description(row["description"])["description_flagged"]
     }
     assert flagged == {"R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"}
+
+
+@pytest.mark.parametrize("canonical,aliases", [
+    ("peanut", ["groundnut", "GROUNDNUTS", "peanut-butter"]),
+    ("tree_nut", ["tree_nuts", "cashews", "almond", "walnut", "pistachio", "hazelnut"]),
+    ("dairy", ["cheese", "paneer", "butter", "ghee", "cream", "curd", "milk_products",
+               "dairy  products", "lactose-intolerant"]),
+    ("gluten", ["maida", "atta", "wheat-flour"]),
+    ("soy", ["soybean", "soy_sauce", "tofu"]),
+    ("shellfish", ["lobster"]),
+])
+def test_reviewed_synonyms(canonical, aliases):
+    for alias in aliases:
+        assert normalize_allergens([alias]) == [canonical]
+
+
+def test_unknown_whole_words_and_plurals():
+    assert normalize_allergens(["seafood"]) == ["fish", "shellfish"]
+    for allergen, dish in [("fish", "Fish Fry"), ("berries", "Berry Jam"), ("seed", "Flax Seeds")]:
+        assert dish_safety("nonveg", [allergen], "veg", False, [], dish) == ["ALLERGEN_CONFLICT"]
+    assert not dish_safety("nonveg", ["fish"], "nonveg", False, [], "Kingfisher")

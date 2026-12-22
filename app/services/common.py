@@ -59,7 +59,7 @@ def serviceability(user: User, restaurant: Restaurant, at: datetime) -> str | No
 
 
 def unsafe_reasons(user: User, dish: Dish) -> list[str]:
-    return dish_safety(user.diet, user.allergens, dish.veg_type, dish.jain_friendly, dish.allergens)
+    return dish_safety(user.diet, user.allergens, dish.veg_type, dish.jain_friendly, dish.allergens, dish.name)
 
 
 def journey(user: User, restaurant: Restaurant) -> tuple[float, int]:
