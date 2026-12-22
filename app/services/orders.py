@@ -146,8 +146,8 @@ def _tracking(order: Order, at: datetime) -> dict:
         ("PLACED", 0),
         ("ACCEPTED", 1),
         ("PREPARING", 2),
-        ("OUT_FOR_DELIVERY", 2 + order.prep_minutes),
-        ("DELIVERED", 2 + eta),
+        ("OUT_FOR_DELIVERY", order.prep_minutes),
+        ("DELIVERED", eta),
     ]
     history = []
     cutoff = order.cancelled_at or max(at, order.placed_at)
@@ -162,7 +162,7 @@ def _tracking(order: Order, at: datetime) -> dict:
     if order.cancelled_at:
         history.append({"status": "CANCELLED", "at": order.cancelled_at.isoformat()})
     status = history[-1]["status"]
-    remaining = max(0, ceil(2 + eta - elapsed_minutes))
+    remaining = max(0, ceil(eta - elapsed_minutes))
     return {
         "order_id": order.id,
         "status": status,

@@ -171,12 +171,12 @@ def test_lifecycle_from_timestamps(db, make_user, clock, speed, monkeypatch):
     history = []
     for minute, status in [
         (0, "PLACED"), (1, "ACCEPTED"), (2, "PREPARING"),
-        (12, "OUT_FOR_DELIVERY"), (42, "DELIVERED"),
+        (10, "OUT_FOR_DELIVERY"), (40, "DELIVERED"),
     ]:
         clock(minute / speed)
         data = track_order(db, uid, oid)
         assert data["status"] == status
-        assert data["eta_minutes"] == 40 and data["minutes_left"] == 42 - minute
+        assert data["eta_minutes"] == 40 and data["minutes_left"] == 40 - minute
         history.append({"status": status, "at": (T0 + timedelta(minutes=minute / speed)).isoformat()})
         assert data["history"] == history
         assert data["can_cancel"] == (minute < 2)
@@ -206,13 +206,13 @@ def test_fractional_event_times_and_clock_skew(db, make_user, clock, monkeypatch
     monkeypatch.setattr(config, "settings", config.Settings(sim_speed=11))
     uid = make_user().id
     oid = place_order(db, uid, preview_dosa(db, uid))["order_id"]
-    clock(42 / 11)
+    clock(40 / 11)
     result = track_order(db, uid, oid)
     assert result["status"] == "DELIVERED" and result["minutes_left"] == 0
     # A second host can read just before the placement timestamp.
     clock(-0.001)
     result = track_order(db, uid, oid)
-    assert result["status"] == "PLACED" and result["minutes_left"] == 42
+    assert result["status"] == "PLACED" and result["minutes_left"] == 40
 
 
 def test_enforced_hours_rechecked_when_restaurant_closes(db, make_user, clock, monkeypatch):
