@@ -1,3 +1,9 @@
+import base64
+import hashlib
+import re
+
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -8,6 +14,18 @@ CSP = (
 )
 
 
+def docs_page() -> HTMLResponse:
+    """The one page that loads a script from elsewhere. Its inline script is allowed by hash only."""
+    page = get_swagger_ui_html(openapi_url="/openapi.json", title="Twiggy commerce API",
+                               swagger_favicon_url="data:,")
+    inline = re.search(rb"<script>(.*?)</script>", page.body, re.S)[1]
+    digest = base64.b64encode(hashlib.sha256(inline).digest()).decode()
+    cdn = "https://cdn.jsdelivr.net/npm/"
+    policy = CSP.replace("script-src 'self'", f"script-src {cdn} 'sha256-{digest}'")
+    page.headers["Content-Security-Policy"] = policy.replace("style-src 'self'", f"style-src {cdn}")
+    return page
+
+
 class SecurityHeaders:
     def __init__(self, app: ASGIApp):
         self.app = app
@@ -16,7 +34,7 @@ class SecurityHeaders:
         async def add_headers(message: Message):
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers["Content-Security-Policy"] = CSP
+                headers.setdefault("Content-Security-Policy", CSP)
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["X-Frame-Options"] = "DENY"
                 headers["Referrer-Policy"] = "no-referrer"

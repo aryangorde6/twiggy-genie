@@ -100,7 +100,7 @@ def _check_origin(request: Request, *, required: bool) -> None:
         raise HTTPException(403, "Invalid request origin.")
 
 
-def _user_id(request: Request, db: Database) -> int:
+def cookie_user(request: Request, db: Database) -> int:
     uid = auth.token_owner(db, request.cookies.get(auth.COOKIE_NAME), ("web",))
     if uid is None:
         raise HTTPException(401, "Sign in required.")
@@ -109,7 +109,7 @@ def _user_id(request: Request, db: Database) -> int:
     return uid
 
 
-CurrentUser = Annotated[int, Depends(_user_id)]
+CurrentUser = Annotated[int, Depends(cookie_user)]
 
 
 def _sign_in(db: Session, user: User, request: Request, response: Response) -> dict:

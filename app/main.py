@@ -11,8 +11,8 @@ from starlette.staticfiles import StaticFiles
 
 from app.agent.llm import Gemini, Model
 from app.agent.prompts import load_rules
-from app.api import accounts, chat
-from app.api.headers import SecurityHeaders
+from app.api import accounts, chat, commerce
+from app.api.headers import SecurityHeaders, docs_page
 from app.config import Settings, settings
 from app.db import SessionLocal
 from app.mcp_server import BearerEndpoint, session_manager
@@ -39,12 +39,15 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
             if model is None:
                 app.state.model.close()
 
-    app = FastAPI(lifespan=lifespan, redirect_slashes=False)
+    app = FastAPI(title="Twiggy commerce API", lifespan=lifespan, redirect_slashes=False,
+                  docs_url=None, redoc_url=None)
     app.state.sessions = sessions
     app.state.settings = options
     app.add_middleware(SecurityHeaders)
     app.include_router(accounts.router)
+    app.include_router(commerce.router)
     app.include_router(chat.router)
+    app.add_api_route("/docs", docs_page, include_in_schema=False)
     endpoint = BearerEndpoint(sessions)
     # Mounting a subapplication would redirect the bare path to its trailing slash.
     for path in ("/mcp", "/mcp/"):
