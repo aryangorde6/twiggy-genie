@@ -16,8 +16,10 @@ from app.services.cart import (
     [
         ("D0003", 1, "ALLERGEN_CONFLICT"),
         ("D0002", 1, "DIET_CONFLICT"),
-        ("D0301", 1, "RESTAURANT_CLOSED"),
-        ("D0026", 1, "OUT_OF_DELIVERY_AREA"),
+        ("D0301", 1, "ALLERGEN_CONFLICT"),
+        ("D0305", 1, "RESTAURANT_CLOSED"),
+        ("D0026", 1, "DIET_CONFLICT"),
+        ("D0027", 1, "OUT_OF_DELIVERY_AREA"),
         ("D9999", 1, "NOT_FOUND"),
         ("D0001", 0, "QUANTITY_LIMIT"),
         ("D0001", 21, "QUANTITY_LIMIT"),
@@ -98,3 +100,16 @@ def test_groundnut_and_fish_block_all_ordering_paths(db, make_user):
         assert not next(d for d in menu if d["id"] == dish)["safe_for_you"]
         assert preview_order(db, uid)["error"]["code"] == "ALLERGEN_CONFLICT"
         assert place_order(db, uid, key)["error"]["code"] == "ALLERGEN_CONFLICT"
+
+
+def test_ids_and_specific_refusals(db, make_user):
+    from app.services.menu import get_menu
+
+    uid = make_user(diet="veg", allergens=["groundnut"]).id
+    assert get_menu(db, uid, " r001 ")["restaurant"]["id"] == "R001"
+    assert add_to_cart(db, uid, " d0001 ")["total"] == 343
+    assert update_cart_item(db, uid, " d0001", 2)["total"] == 686
+    refusal = add_to_cart(db, uid, "d0754")["error"]
+    assert refusal["code"] == "ALLERGEN_CONFLICT"
+    assert "Peanut Chikki" in refusal["message"] and "peanut" in refusal["message"]
+    assert "Chettinad Chicken" in add_to_cart(db, uid, "D0026")["error"]["message"]

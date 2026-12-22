@@ -44,6 +44,7 @@ def dish_info(user: User, dish: Dish, travel: int) -> dict:
 
 def get_menu(db: Session, user_id: int, restaurant_id: str) -> dict:
     user = common.load_user(db, user_id)
+    restaurant_id = restaurant_id.strip().upper()
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
         return common.error("NOT_FOUND")

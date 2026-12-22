@@ -32,7 +32,7 @@ def preview_dosa(db, uid, quantity=1):
 
 def test_preview_shows_snapshot_address_and_uncheckable_allergens(db, make_user):
     uid = make_user(diet="veg", allergens=["SESAME", "milk"]).id
-    assert preview_order(db, uid)["error"]["code"] == "NOT_FOUND"
+    assert preview_order(db, uid)["error"]["code"] == "CART_EMPTY"
     cart = add_to_cart(db, uid, "D0001")
     result = preview_order(db, uid)
     assert result["cart"] == cart

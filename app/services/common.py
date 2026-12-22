@@ -5,10 +5,11 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.geo import haversine_km, travel_minutes
-from app.guardrails import dish_safety, taking_orders
+from app.guardrails import allergen_conflicts, dish_safety, taking_orders
 from app.models import Dish, Restaurant, User
 
 MESSAGES = {
+    "CART_EMPTY": "Your cart is empty.",
     "ALLERGEN_CONFLICT": "This dish contains one of your allergens.",
     "DIET_CONFLICT": "This dish does not match your diet.",
     "RESTAURANT_CLOSED": "This restaurant is closed.",
@@ -60,6 +61,13 @@ def serviceability(user: User, restaurant: Restaurant, at: datetime) -> str | No
 
 def unsafe_reasons(user: User, dish: Dish) -> list[str]:
     return dish_safety(user.diet, user.allergens, dish.veg_type, dish.jain_friendly, dish.allergens, dish.name)
+
+
+def refusal_message(user: User, dish: Dish, code: str) -> str:
+    if code == "ALLERGEN_CONFLICT":
+        conflicts = allergen_conflicts(user.allergens, dish.allergens, dish.name)
+        return f"{dish.name} conflicts with your allergens: {', '.join(conflicts)}."
+    return f"{dish.name} does not match your {user.diet} diet."
 
 
 def journey(user: User, restaurant: Restaurant) -> tuple[float, int]:

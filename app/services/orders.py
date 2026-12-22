@@ -46,9 +46,9 @@ def preview_order(db: Session, user_id: int) -> dict:
     at = common.now()
     snapshot = read_cart(db, user, at)
     if not snapshot.items:
-        return common.error("NOT_FOUND", "Your cart is empty.")
+        return common.error("CART_EMPTY")
     if snapshot.conflicts:
-        return common.error(snapshot.conflicts[0])
+        return common.error(*next(iter(snapshot.conflicts.items())))
 
     confirmation = _confirmation(user, snapshot, 1, at + timedelta(minutes=5))
     db.add(confirmation)
@@ -102,7 +102,7 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
 
     snapshot = read_cart(db, user, at)
     if snapshot.conflicts:
-        return common.error(snapshot.conflicts[0])
+        return common.error(*next(iter(snapshot.conflicts.items())))
     if not snapshot.items or confirmation.cart_hash != _cart_hash(user, snapshot):
         return common.error("CART_CHANGED")
 

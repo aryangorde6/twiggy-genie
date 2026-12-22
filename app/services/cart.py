@@ -43,7 +43,7 @@ class CartSnapshot:
     items: list[dict]
     prep: int
     travel: int
-    conflicts: list[str]
+    conflicts: dict[str, str]
     restaurant_name: str | None = None
 
     @property
@@ -55,7 +55,7 @@ class CartSnapshot:
         return self.prep + self.travel
 
     def summary(self, user: User) -> dict:
-        warnings = [common.MESSAGES[code] for code in self.conflicts]
+        warnings = list(self.conflicts.values())
         warnings.extend(confirmation_reasons(self.total, user.budget))
         unknown = unknown_allergens(user.allergens)
         if unknown:
@@ -73,12 +73,12 @@ class CartSnapshot:
 def read_cart(db: Session, user: User, at: datetime) -> CartSnapshot:
     cart = db.get(Cart, user.id, populate_existing=True)
     if not cart or not cart.restaurant_id:
-        return CartSnapshot(cart, [], 0, 0, [])
+        return CartSnapshot(cart, [], 0, 0, {})
 
     restaurant = db.get(Restaurant, cart.restaurant_id, populate_existing=True)
     _, travel = common.journey(user, restaurant)
     issue = common.serviceability(user, restaurant, at)
-    conflicts = [issue] if issue else []
+    conflicts = {}
     items = []
     prep = 0
     lines = db.execute(
@@ -88,10 +88,11 @@ def read_cart(db: Session, user: User, at: datetime) -> CartSnapshot:
     )
     for line, dish in lines:
         if dish.restaurant_id != cart.restaurant_id:
-            conflicts.append("DIFFERENT_RESTAURANT")
+            conflicts["DIFFERENT_RESTAURANT"] = common.MESSAGES["DIFFERENT_RESTAURANT"]
         if not 1 <= line.quantity <= 20:
-            conflicts.append("QUANTITY_LIMIT")
-        conflicts.extend(common.unsafe_reasons(user, dish))
+            conflicts["QUANTITY_LIMIT"] = common.MESSAGES["QUANTITY_LIMIT"]
+        for code in common.unsafe_reasons(user, dish):
+            conflicts.setdefault(code, common.refusal_message(user, dish, code))
         prep = max(prep, dish.prep_minutes)
         items.append({
             "dish_id": dish.id,
@@ -100,7 +101,9 @@ def read_cart(db: Session, user: User, at: datetime) -> CartSnapshot:
             "unit_price": dish.price,
             "line_total": dish.price * line.quantity,
         })
-    return CartSnapshot(cart, items, prep, travel, list(dict.fromkeys(conflicts)), restaurant.name)
+    if issue:
+        conflicts[issue] = common.MESSAGES[issue]
+    return CartSnapshot(cart, items, prep, travel, conflicts, restaurant.name)
 
 
 def view_cart(db: Session, user_id: int) -> dict:
@@ -109,6 +112,7 @@ def view_cart(db: Session, user_id: int) -> dict:
 
 
 def _change_item(db: Session, user_id: int, dish_id: str, quantity: int, *, add: bool) -> dict:
+    dish_id = dish_id.strip().upper()
     if type(quantity) is not int or not (1 if add else 0) <= quantity <= 20:
         return common.error("QUANTITY_LIMIT")
     user = common.load_user(db, user_id, lock=True)
@@ -129,13 +133,13 @@ def _change_item(db: Session, user_id: int, dish_id: str, quantity: int, *, add:
         dish = db.get(Dish, dish_id, populate_existing=True)
         if not dish:
             return common.error("NOT_FOUND")
+        if conflicts := common.unsafe_reasons(user, dish):
+            return common.error(conflicts[0], common.refusal_message(user, dish, conflicts[0]))
         restaurant = db.get(Restaurant, dish.restaurant_id, populate_existing=True)
         if issue := common.serviceability(user, restaurant, at):
             return common.error(issue)
         if cart and cart.restaurant_id not in (None, restaurant.id):
             return common.error("DIFFERENT_RESTAURANT")
-        if conflicts := common.unsafe_reasons(user, dish):
-            return common.error(conflicts[0])
         if item and add:
             quantity += item.quantity
         if quantity > 20:
