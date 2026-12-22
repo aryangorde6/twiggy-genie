@@ -40,6 +40,10 @@ def unknown_allergens(allergens: Iterable[str]) -> list[str]:
     return sorted(set(normalize_allergens(allergens)) - KNOWN_ALLERGENS)
 
 
+def allergen_warning(unknown: list[str]) -> str:
+    return f"Cannot check these allergens against the data: {', '.join(unknown)}."
+
+
 def diet_allows(diet: str, veg_type: str, jain_friendly: bool) -> bool:
     match diet:
         case "veg":
@@ -69,11 +73,19 @@ def dish_safety(
     return reasons
 
 
+def is_high_value(total: int) -> bool:
+    return total > 2000
+
+
+def is_over_budget(total: int, budget: int) -> bool:
+    return total > budget
+
+
 def confirmation_reasons(total: int, budget: int) -> list[str]:
     reasons = []
-    if total > 2000:
+    if is_high_value(total):
         reasons.append("above ₹2,000")
-    if total > budget:
+    if is_over_budget(total, budget):
         reasons.append("over budget")
     return reasons
 

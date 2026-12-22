@@ -4,7 +4,12 @@ from datetime import datetime
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.guardrails import confirmation_reasons, normalize_allergens, unknown_allergens
+from app.guardrails import (
+    allergen_warning,
+    confirmation_reasons,
+    normalize_allergens,
+    unknown_allergens,
+)
 from app.models import Cart, CartItem, Dish, Restaurant, User
 from app.services import common
 
@@ -53,7 +58,7 @@ class CartSnapshot:
         warnings.extend(confirmation_reasons(self.total, user.budget))
         unknown = unknown_allergens(user.allergens)
         if unknown:
-            warnings.append(f"Cannot check these allergens against the data: {', '.join(unknown)}.")
+            warnings.append(allergen_warning(unknown))
         return {
             "restaurant_id": self.cart.restaurant_id if self.cart else None,
             "items": self.items,

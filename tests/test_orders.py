@@ -225,3 +225,20 @@ def test_enforced_hours_rechecked_when_restaurant_closes(db, make_user, clock, m
     assert preview_order(db, uid)["error"]["code"] == "RESTAURANT_CLOSED"
     assert place_order(db, uid, key)["error"]["code"] == "RESTAURANT_CLOSED"
     assert count_orders(db, uid) == 0
+
+
+def test_exact_threshold_and_preview_reasons_agree_with_checkout(db, make_user):
+    uid = make_user(budget=2000).id
+    db.get(Dish, "D0001").price = 500
+    add_to_cart(db, uid, "D0001", 4)
+    preview = preview_order(db, uid)
+    assert preview["total"] == 2000
+    assert not preview["checks"]["above_2000"] and not preview["checks"]["over_budget"]
+    assert place_order(db, uid, preview["confirmation_id"])["status"] == "PLACED"
+
+    add_to_cart(db, uid, "D0001", 5)
+    preview = preview_order(db, uid)
+    assert preview["checks"]["above_2000"] and preview["checks"]["over_budget"]
+    step = place_order(db, uid, preview["confirmation_id"])
+    assert step["status"] == "needs_second_confirmation"
+    assert step["reason"] in preview["message_for_user"]

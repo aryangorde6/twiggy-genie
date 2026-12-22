@@ -8,7 +8,13 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app import config
-from app.guardrails import confirmation_reasons, unknown_allergens
+from app.guardrails import (
+    allergen_warning,
+    confirmation_reasons,
+    is_high_value,
+    is_over_budget,
+    unknown_allergens,
+)
 from app.models import Confirmation, Order, OrderEvent, OrderItem, User
 from app.services import common
 from app.services.cart import CartSnapshot, empty_cart, read_cart
@@ -52,9 +58,12 @@ def preview_order(db: Session, user_id: int) -> dict:
         f"{items}. Total ₹{snapshot.total}. Delivery to {user.address_text} "
         f"in about {snapshot.eta_minutes} minutes."
     )
-    if cart["warnings"]:
-        message += " Please note: " + ", ".join(cart["warnings"])
+    if confirmation.reasons:
+        message += " This order is " + " and ".join(confirmation.reasons) + "."
+        message += " A second confirmation will be required."
     unknown = unknown_allergens(user.allergens)
+    if unknown:
+        message += " " + allergen_warning(unknown)
     return {
         "confirmation_id": confirmation.id,
         "expires_at": confirmation.expires_at.isoformat(),
@@ -68,8 +77,8 @@ def preview_order(db: Session, user_id: int) -> dict:
             "allergens": "partially_checked" if unknown else "passed",
             "unknown_allergens": unknown,
             "budget": user.budget,
-            "over_budget": snapshot.total > user.budget,
-            "above_2000": snapshot.total > 2000,
+            "over_budget": is_over_budget(snapshot.total, user.budget),
+            "above_2000": is_high_value(snapshot.total),
         },
         "message_for_user": message,
     }
