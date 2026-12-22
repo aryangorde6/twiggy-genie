@@ -6,7 +6,7 @@ Order food from any AI assistant, or from Twiggy's own chat. Say "something spic
 
 ## Live link
 
-_Not deployed yet._
+**<https://genie.aryangorde.com>**
 
 | Page | What it is |
 |---|---|
@@ -33,10 +33,10 @@ There is no shared password, so nobody lands in someone else's cart. Pick whiche
 
 ## Get a test token
 
-The examples use `BASE` for the address of the server.
+The examples use `BASE` for the address of the server. If you [run it yourself](#run-it-locally), it is `http://localhost:8000`.
 
 ```bash
-BASE=http://localhost:8000
+BASE=https://genie.aryangorde.com
 curl -s -X POST $BASE/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
@@ -68,7 +68,7 @@ npx @modelcontextprotocol/inspector --server-url $BASE/mcp --transport http --he
   "mcpServers": {
     "twiggy": {
       "type": "http",
-      "url": "https://YOUR-TWIGGY-ADDRESS/mcp",
+      "url": "https://genie.aryangorde.com/mcp",
       "headers": { "Authorization": "Bearer YOUR-TOKEN" }
     }
   }
@@ -164,7 +164,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | M1 | Accounts and profile | Built | `/`, `app/api/accounts.py` |
 | M2 | Commerce API | Built | `/docs`, `app/services/` |
 | M3 | MCP server | Built | `/mcp`, `app/mcp_server.py` |
-| M4 | Genie | Built. Not yet run with a real model | `/`, `app/agent/` |
+| M4 | Genie | Built. The live link runs it with Amazon Ergo 1.0 | `/`, `app/agent/` |
 | M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py` |
 | M6 | Evals | Runner built. No results yet | [Evals](#evals) |
 | G1 | Streaming replies with a readable tool trace | Built | `/` |
