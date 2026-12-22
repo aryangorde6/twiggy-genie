@@ -185,3 +185,39 @@ def test_fallback_rule_does_not_create_file(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(prompts, "RULES", path)
     assert len(prompts.load_rules().splitlines()) == 1
     assert not path.exists() and "missing" in caplog.text
+
+
+def test_allergy_phrases_do_not_save_articles():
+    assert mentions_allergies("I have an allergy to cashew nuts") == ["tree_nut"]
+    assert mentions_allergies("I am allergic to sesame and peanuts") == ["peanut", "sesame"]
+    assert mentions_allergies("mujhe moongphali se allergy hai") == ["peanut"]
+
+
+@pytest.mark.parametrize("claim", [
+    "Placed it!", "Your order has gone through", "Your order is on the way.", "Aapka order ho chuka hai.",
+])
+def test_text_cannot_report_success(claim):
+    from app.agent.policy import claims_placement
+    assert claims_placement(claim)
+
+
+def test_alternatives_explain_counts_and_followup_retains_dish_ids(sessions):
+    model = ScriptedModel([
+        Reply(tool="search_restaurants", arguments={"query": "Chinese food"}),
+        Reply(tool="search_restaurants", arguments={"query": "dosa"}),
+        Reply(text="Would you like a dosa?"),
+        Reply(text="It is available."),
+    ])
+    cid, events = run(sessions, model, "I have a soy allergy, I want Chinese food")
+    assert "75" in data(events, "text")[0]["text"]
+    cid, matches = run(sessions, model, "show me dosa", cid)
+    search = data(matches, "tool_result")[-1]["result"]
+    first = search["restaurants"][0]["matching_dishes"][0]["id"]
+    run(sessions, model, "How much is the first one?", cid)
+    assert first in repr(model.requests[-1]["messages"])
+
+
+def test_decision_time_uses_indian_clock():
+    from datetime import UTC, datetime
+    assert prompts.meal_at(datetime(2026, 12, 22, 2, tzinfo=UTC)) == "breakfast"
+    assert prompts.meal_at(datetime(2026, 12, 22, 15, tzinfo=UTC)) == "dinner"

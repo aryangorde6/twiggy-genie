@@ -45,7 +45,7 @@ class Genie:
         store.reserve_call(self.sessions, self.settings.daily_model_call_limit)
         self.attempts += 1
 
-    def _tool(self, name: str, **args):
+    def _tool(self, name: str, /, **args):
         if self.calls >= MAX_CALLS:
             raise CallLimit
         self.calls += 1
@@ -70,6 +70,15 @@ class Genie:
         if policy.flagged(result):
             yield event("guardrail", code="UNTRUSTED_DESCRIPTION",
                         message="Instructions in restaurant text were withheld.")
+        if name == "search_restaurants" and result.get("restaurants"):
+            # Keep references for "the first one" across turns and instances.
+            # Avoid replaying whole menus or restaurant descriptions.
+            self.details["matches"] = [
+                {"restaurant_id": r["id"], "name": r["name"], "dishes": [
+                    {k: d[k] for k in ("id", "name", "price")} for d in r["matching_dishes"]
+                ]}
+                for r in result["restaurants"]
+            ]
         if name in _CART_TOOLS and "error" not in result:
             yield event("cart", **public)
         if name in {"track_order", "cancel_order"} and "order_id" in result:
@@ -137,6 +146,8 @@ class Genie:
             number = quantity[1]
             amount = int(number) if number.isdigit() else _NUMBERS[number]
         if swap:
+            if self.calls + 4 > MAX_CALLS:
+                raise CallLimit
             menu = yield from self._tool("get_menu", restaurant_id=cart["restaurant_id"])
             if "error" in menu:
                 yield from self.say(menu["error"]["message"])
@@ -252,7 +263,20 @@ class Genie:
                 yield from self._show_preview(result)
                 return
             if name == "search_restaurants" and result.get("restaurants") == []:
-                yield from self._alternative(result["note"], args)
+                labels = {
+                    "ALLERGEN_CONFLICT": "allergen",
+                    "DIET_CONFLICT": "diet",
+                    "RESTAURANT_CLOSED": "closed restaurant",
+                }
+                reasons = [f"{count} {labels[code]}" for code, count in result["excluded"].items() if count]
+                reason = result["note"]
+                if self.hindi:
+                    reason = "In filters ke saath koi dish nahi mili."
+                if reasons:
+                    reason += " " + ("Hataaye gaye matches" if self.hindi else "Excluded matches")
+                    reason += " — " + ", ".join(reasons) + "."
+                    yield event("guardrail", code="NO_SAFE_MATCH", message=reason)
+                yield from self._alternative(reason, args)
                 return
             if name in _CART_TOOLS - {"view_cart"} and "items" in result:
                 changed = bool(result["items"])

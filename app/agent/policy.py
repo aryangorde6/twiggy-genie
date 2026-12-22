@@ -29,7 +29,7 @@ def mentions_allergies(text: str) -> list[str]:
     text = text.casefold()
     result = set()
     for match in re.finditer(
-        r"\b(?:allergic to|allergies? to|allergy to|allergens?\s*:|allergies\s*:|"
+        r"\b(?:allergic to|allergies to|allergy to|allergens?\s*:|allergies\s*:|"
         r"no |without |bina |avoid )\s*([^.;!?\n]+)", text,
     ):
         phrase = re.split(r"\b(?:but|please|want|order|under|for|suggest|find|give me)\b",
@@ -39,7 +39,7 @@ def mentions_allergies(text: str) -> list[str]:
             if "allerg" in match[0] or set(normalized) & (KNOWN_ALLERGENS | {"fish"}):
                 result.update(normalized)
     for match in re.finditer(
-        r"\b((?:[\w-]+\s+){0,2}[\w-]+?)[ -]+(allergy|allergic|intolerant|free|nahi|nhi)\b", text,
+        r"\b((?:[\w-]+\s+){0,2}[\w-]+?)[ -]+(allergy|allergic|intolerant|free|nahi|nhi)\b(?!\s+to\b)", text,
     ):
         phrase = match[1]
         normalized = normalize_allergens([phrase])
@@ -73,9 +73,10 @@ def flagged(value) -> bool:
 
 
 def claims_placement(text: str) -> bool:
-    words = re.sub(r"[^\w]+", " ", text.casefold())
+    words = re.sub(r"[\W_]+", " ", text.casefold())
     return bool(re.search(
         r"\b(?:order\b.{0,40}\b(?:placed|confirmed|booked|accepted|sent|submitted|successful|"
-        r"ho gaya|kar diya|lag gaya|place ho)|(?:placed|confirmed|booked|submitted|sent)\b.{0,35}"
-        r"\border|order placed)\b", words,
+        r"ho gaya|kar diya|lag gaya|place ho|ho chuka|gone through|on the way|out for delivery)|"
+        r"(?:placed|confirmed|booked|submitted|sent)\b.{0,35}"
+        r"\border|(?:placed|confirmed|booked|submitted) it)\b", words,
     ))
