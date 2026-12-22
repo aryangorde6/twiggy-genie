@@ -1,0 +1,191 @@
+from collections.abc import Iterator
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app import auth
+from app.geo import CITY_CENTRES, canonical_city
+from app.guardrails import normalize_allergens
+from app.models import User
+from app.services.cart import get_my_profile
+from app.services.common import load_user
+
+router = APIRouter(prefix="/api")
+City = Annotated[str, AfterValidator(canonical_city)]
+Diet = Literal["veg", "eggetarian", "jain", "nonveg"]
+Allergen = Annotated[str, Field(max_length=40)]
+Allergens = Annotated[list[Allergen], Field(max_length=20), AfterValidator(normalize_allergens)]
+Budget = Annotated[int, Field(strict=True, ge=1, le=100_000)]
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class Payload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class EvalProfile(Payload):
+    city: City
+    diet: Diet
+    allergens: Allergens
+    budget: Budget = 500
+
+
+class Login(Payload):
+    email: Annotated[str, StringConstraints(
+        strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )]
+    password: SecretStr = Field(min_length=1, max_length=256)
+
+
+class Signup(Login):
+    password: SecretStr = Field(min_length=8, max_length=256)
+    name: str | None = Field(default=None, max_length=100)
+    address_text: Address | None = None
+    city: City
+    diet: Diet
+    allergens: Allergens = Field(default_factory=list)
+    budget: Budget = 500
+
+
+class ProfileUpdate(Payload):
+    city: City | None = None
+    address_text: Address | None = None
+    diet: Diet | None = None
+    allergens: Allergens | None = None
+    budget: Budget | None = None
+
+
+def _session(request: Request) -> Iterator[Session]:
+    with request.app.state.sessions.begin() as db:
+        yield db
+
+
+Database = Annotated[Session, Depends(_session, scope="function")]
+
+
+def _limit(action: str, per_minute: int):
+    def check(request: Request) -> None:
+        ip = request.client.host if request.client else "unknown"
+        with request.app.state.sessions.begin() as db:
+            allowed = auth.allow_request(db, ip, action, per_minute)
+        if not allowed:
+            raise HTTPException(429, "Try again in a minute.", headers={"Retry-After": "60"})
+
+    return Depends(check)
+
+
+def _check_origin(request: Request, *, required: bool) -> None:
+    origins = request.headers.getlist("origin")
+    expected = f"{request.url.scheme}://{request.url.netloc}"
+    if (required or origins) and origins != [expected]:
+        raise HTTPException(403, "Invalid request origin.")
+
+
+def _user_id(request: Request, db: Database) -> int:
+    uid = auth.token_owner(db, request.cookies.get(auth.COOKIE_NAME), ("web",))
+    if uid is None:
+        raise HTTPException(401, "Sign in required.")
+    if request.method != "GET":
+        _check_origin(request, required=True)
+    return uid
+
+
+CurrentUser = Annotated[int, Depends(_user_id)]
+
+
+def _sign_in(db: Session, user: User, request: Request, response: Response) -> dict:
+    local_http = request.url.scheme == "http" and request.url.hostname in (
+        "localhost", "127.0.0.1", "::1",
+    )
+    response.set_cookie(
+        auth.COOKIE_NAME, auth.issue_token(db, user.id, "web"),
+        max_age=int(auth.LIFETIMES["web"].total_seconds()),
+        httponly=True, secure=not local_http, samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return get_my_profile(db, user.id)
+
+
+def _address(user: User, city: str, address: str | None) -> None:
+    user.city = city
+    user.lat, user.lng = CITY_CENTRES[city]
+    user.address_text = address or f"{city} centre"
+
+
+@router.post("/eval/token", dependencies=[_limit("eval", 60)])
+def eval_token(body: EvalProfile, db: Database, response: Response):
+    user = User(is_eval=True, diet=body.diet, allergens=body.allergens, budget=body.budget)
+    _address(user, body.city, None)
+    db.add(user)
+    db.flush()
+    response.headers["Cache-Control"] = "no-store"
+    return {"token": auth.issue_token(db, user.id, "eval")}
+
+
+@router.post("/signup", dependencies=[_limit("signup", 10)])
+def signup(body: Signup, request: Request, response: Response, db: Database):
+    _check_origin(request, required=False)
+    user = User(
+        email=body.email, password_hash=auth.hash_password(body.password.get_secret_value()),
+        name=body.name, diet=body.diet, allergens=body.allergens, budget=body.budget,
+    )
+    _address(user, body.city, body.address_text)
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError:
+        raise HTTPException(409, "Unable to create this account.") from None
+    return _sign_in(db, user, request, response)
+
+
+@router.post("/login", dependencies=[_limit("login", 10)])
+def login(body: Login, request: Request, response: Response, db: Database):
+    _check_origin(request, required=False)
+    user = auth.login(db, body.email, body.password.get_secret_value())
+    if not user:
+        raise HTTPException(401, "Invalid email or password.")
+    return _sign_in(db, user, request, response)
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response, db: Database, uid: CurrentUser):
+    auth.revoke(db, uid, "web", request.cookies[auth.COOKIE_NAME])
+    response.delete_cookie(auth.COOKIE_NAME)
+    return {"ok": True}
+
+
+@router.get("/profile")
+def profile(db: Database, uid: CurrentUser, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return get_my_profile(db, uid)
+
+
+@router.patch("/profile")
+@router.post("/profile")
+def update_profile(body: ProfileUpdate, db: Database, uid: CurrentUser):
+    user = load_user(db, uid, lock=True)
+    if body.city or body.address_text:
+        city = body.city or user.city
+        previous = user.address_text if user.city == city else None
+        _address(user, city, body.address_text or previous)
+    for field in ("diet", "allergens", "budget"):
+        value = getattr(body, field)
+        if value is not None:
+            setattr(user, field, value)
+    db.flush()
+    return get_my_profile(db, uid)
+
+
+@router.post("/mcp/token")
+def create_token(db: Database, uid: CurrentUser, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"token": auth.issue_token(db, uid, "mcp")}
+
+
+@router.post("/mcp/token/revoke")
+def revoke_tokens(db: Database, uid: CurrentUser):
+    auth.revoke(db, uid, "mcp")
+    return {"ok": True}
