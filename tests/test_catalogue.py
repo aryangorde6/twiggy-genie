@@ -109,3 +109,22 @@ def test_natural_queries_prefer_dishes_and_cuisine_to_names(db, make_user):
     assert named[0]["id"] == "R031" and named[0]["matched_on"] == "restaurant_name"
     found = search_restaurants(db, uid, query="something like masala dosas")["restaurants"]
     assert found and all(r["matched_on"] == "dish" for r in found)
+
+
+def test_explanations_count_dishes_before_suggestion_limits(db, make_user):
+    uid = make_user(allergens=["soya"]).id
+    result = search_restaurants(db, uid, query="chinese food")
+    assert result["restaurants"] == []
+    assert result["excluded"] == {
+        "ALLERGEN_CONFLICT": 75, "DIET_CONFLICT": 0, "RESTAURANT_CLOSED": 25,
+    }
+    assert "allergen" in result["note"].lower()
+    included = search_restaurants(db, uid, query="chinese", include_closed=True)
+    assert included["excluded"]["ALLERGEN_CONFLICT"] == 100
+    assert included["excluded"]["RESTAURANT_CLOSED"] == 0
+    for city in ["Pune", "Delhi"]:
+        response = search_restaurants(db, make_user(city=city).id, query="biryani")
+        assert not response["restaurants"] and not any(response["excluded"].values())
+        assert city in response["note"]
+    veg = search_restaurants(db, make_user(diet="veg").id, query="D0002")
+    assert veg["excluded"]["DIET_CONFLICT"] == 1 and "diet" in veg["note"].lower()

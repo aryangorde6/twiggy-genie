@@ -59,7 +59,6 @@ def search_restaurants(
 
     candidates = {
         r.id: r for r in db.scalars(restaurants)
-        if include_closed or not common.serviceability(user, r, at)
     }
     dishes = select(Dish).where(Dish.restaurant_id.in_(candidates.keys()))
     tokens = set(words(query or ""))
@@ -78,6 +77,8 @@ def search_restaurants(
     journeys = {rid: common.journey(user, r) for rid, r in candidates.items()}
     results = {}
     shown = set()
+    excluded = {"ALLERGEN_CONFLICT": 0, "DIET_CONFLICT": 0, "RESTAURANT_CLOSED": 0}
+    closed = {rid for rid, r in candidates.items() if common.serviceability(user, r, at)}
     # Fastest safe match supplies the restaurant ETA. Apply limit after safety checks.
     rows = db.scalars(dishes.order_by(Dish.prep_minutes, Dish.price, Dish.id))
     for dish, matched_on in _matches(db, rows, candidates, terms):
@@ -85,13 +86,18 @@ def search_restaurants(
         distance, travel = journeys[r.id]
         if max_eta_minutes is not None and dish.prep_minutes + travel > max_eta_minutes:
             continue
+        if not include_closed and r.id in closed:
+            excluded["RESTAURANT_CLOSED"] += 1
+            continue
+        info = dish_info(user, dish, travel)
+        if not info["safe_for_you"]:
+            for code in info["unsafe_reasons"]:
+                excluded[code] += 1
+            continue
         # Keep the three suggestions varied. The full menu retains every size
         # and id, and a query for a specific variant is matched before grouping.
         choice = (r.id, dish.name.partition(" (")[0].casefold())
         if choice in shown:
-            continue
-        info = dish_info(user, dish, travel)
-        if not info["safe_for_you"]:
             continue
         if r.id not in results:
             results[r.id] = {
@@ -105,4 +111,16 @@ def search_restaurants(
             matches.append(info)
             shown.add(choice)
     ranked = sorted(results.values(), key=lambda r: (-r["rating"], r["eta_minutes"], r["id"]))
-    return {"restaurants": ranked[:max(0, limit)]}
+    note = None
+    if not ranked:
+        reasons = []
+        if excluded["ALLERGEN_CONFLICT"]:
+            reasons.append("allergen conflicts")
+        if excluded["DIET_CONFLICT"]:
+            reasons.append("diet conflicts")
+        if excluded["RESTAURANT_CLOSED"]:
+            reasons.append("closed restaurants")
+        note = f"No matching dishes in {user.city} with these filters."
+        if reasons:
+            note = f"No available matches in {user.city} due to " + ", ".join(reasons) + "."
+    return {"restaurants": ranked[:max(0, limit)], "excluded": excluded, "note": note}
