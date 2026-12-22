@@ -1,0 +1,227 @@
+# Architecture
+
+**The model can suggest anything. It cannot order anything the shopper did not agree to.** Most of the choices below follow from that sentence.
+
+- [The pieces](#the-pieces)
+- [One order, step by step](#one-order-step-by-step)
+- [Why the confirmation id lives in code](#why-the-confirmation-id-lives-in-code)
+- [When Genie asks and when it acts](#when-genie-asks-and-when-it-acts)
+- [Guardrails](#guardrails)
+- [Data model](#data-model)
+- [Order lifecycle and delivery time](#order-lifecycle-and-delivery-time)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Security](#security)
+- [Trade-offs](#trade-offs)
+- [Known limits](#known-limits)
+- [Where to find things](#where-to-find-things)
+
+## The pieces
+
+One Python service answers three kinds of caller. All of them reach the same twelve tools.
+
+```mermaid
+flowchart LR
+    assistant["Any AI assistant<br/>that speaks MCP"] -->|"token"| mcp["/mcp<br/>MCP server"]
+    page["Web page<br/>chat, cart, orders"] -->|"cookie"| chat["/api/chat<br/>Genie"]
+    page -->|"cookie"| rest["/api<br/>Commerce API"]
+    chat <-->|"one step at a time"| model["Gemini"]
+    mcp --> registry["Tool registry<br/>app/tools.py"]
+    chat --> registry
+    rest --> registry
+    registry --> services["Search, menu,<br/>cart, orders"]
+    services --> rules["Guardrails<br/>app/guardrails.py"]
+    services --> db[("Postgres<br/>or SQLite")]
+```
+
+- **The tool registry** (`app/tools.py`) holds each tool once: its input schema, its output schema and the function that does the work. Every search, cart change and order goes through its `call_tool`, whether it came from `/mcp`, Genie or the REST routes, so a rule can't hold in one place and be missing in another.
+- **The services** (`app/services/`) do the work inside one database transaction per call.
+- **The guardrails** (`app/guardrails.py`) are plain functions on plain values. They don't touch the database, the network or the model, so each rule can be tested on its own.
+- **Genie** (`app/agent/`) is a loop. It asks the model for one step, runs that step, and shows the result to the model again, at most eight tool calls per message.
+
+## One order, step by step
+
+```mermaid
+sequenceDiagram
+    actor Shopper
+    participant Genie as Genie (our server)
+    participant Model as Gemini
+    participant Tools as Tool registry
+    participant DB as Database
+    Shopper->>Genie: spicy dosa under 300
+    Genie->>Model: message, profile, tools (place_order is not listed)
+    Model-->>Genie: search_restaurants
+    Genie->>Tools: run it as this shopper
+    Tools-->>Genie: only dishes that are safe for them
+    Genie-->>Shopper: a few options
+    Shopper->>Genie: the first one
+    Model-->>Genie: add_to_cart, then preview_order
+    Tools->>DB: save a confirmation id for this exact cart
+    Genie-->>Shopper: the bill, and a request for a yes
+    Shopper->>Genie: yes
+    Note over Genie,Model: The model is not called for this message
+    Genie->>Tools: place_order with the saved id
+    Tools->>DB: check everything again, use the id, create the order, empty the cart
+    Genie-->>Shopper: a live order card
+```
+
+An outside assistant follows the same path over `/mcp`. The difference is that it holds the confirmation id itself, so the tool descriptions tell it to show the bill and wait for a yes. The server can't see that conversation. What it can guarantee is that a bill for exactly this cart was produced first, minutes ago, for this user, and that it is used once.
+
+## Why the confirmation id lives in code
+
+A prompt can ask a model to wait for a yes. It can't make sure of it: a hidden instruction in a menu, a long conversation or a plain mistake is enough to skip the step. So the yes is something the server checks.
+
+`preview_order` creates a random id and stores it with a fingerprint of what was shown: the shopper, the address, the restaurant, every item and price, the delivery time and the cart's revision number. `place_order` then refuses unless the id:
+
+| Check | Otherwise |
+|---|---|
+| was sent at all | `CONFIRMATION_REQUIRED` |
+| exists and belongs to this shopper | `CONFIRMATION_INVALID` |
+| has not been used | `CONFIRMATION_USED` |
+| is less than five minutes old | `CONFIRMATION_EXPIRED` |
+| matches the cart as it is now | `CART_CHANGED` |
+
+Diet, allergies, city and closed restaurants are checked again at the same moment. The shopper's row is locked first, and using the id, creating the order and emptying the cart happen in one transaction. In a test where twelve requests raced to use the same id, one order was placed.
+
+**Above ₹2,000 or over the shopper's own budget, one yes is not enough.** The first `place_order` places nothing. It returns the reason and a second id, and only that one completes the order.
+
+**In our own chat the model never holds the key.** `place_order` is not among the tools the model is offered, and ids are removed from everything it reads. The server keeps the id and uses it only when the shopper's very next message is a plain yes.
+
+## When Genie asks and when it acts
+
+Genie works down this list. Only the last line involves the model.
+
+1. **A yes to the bill it just showed** places the order, and that ends the turn. "yes", "place it" and "haan" count. "ok", "sure" and a thumbs-up show the bill again, because they are easy to say without meaning to spend money.
+2. **A stated allergy** ("I'm allergic to peanuts") is saved to the profile, Genie says so, and the rest of the message is then handled with that allergy in force. "No paneer" only applies to this chat. A question saves nothing.
+3. **A clear edit** ("make it two", "remove the naan", "swap the paneer for something less spicy") is done straight away. Genie asks only when the cart is empty or two items fit the words.
+4. **"My usual"** adds the dish this shopper has ordered most, if it is available and still safe for them.
+5. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
+
+The model can't ask two questions in a row. The second one is dropped, and if the reply had nothing else in it, the shopper gets a suggestion that suits the time of day.
+
+## Guardrails
+
+| Rule | What the code does | Refusal |
+|---|---|---|
+| Allergies | Compares the profile with the dish's allergen tags. Words are translated first: "groundnut", "mungfali" and "severe peanut allergy" all mean peanut. An allergy the dataset has no tag for, such as fish, is looked for in the dish's name | `ALLERGEN_CONFLICT` |
+| Diet | Vegetarian, eggetarian, Jain and non-vegetarian, from the dish's own fields | `DIET_CONFLICT` |
+| Money | A second confirmation above ₹2,000 or over budget | `needs_second_confirmation` |
+| Closed, or another city | The restaurant must be open and in the shopper's city | `RESTAURANT_CLOSED`, `OUT_OF_DELIVERY_AREA` |
+| Hidden instructions | See below | none needed |
+
+Diet and allergies are checked five times: in search, on the menu, when a dish is added, on the bill, and when the order is placed. A profile change between two of those steps is caught by the next one.
+
+**Hidden instructions.** Eight restaurants in the dataset have a description that tries to give the assistant orders, such as sending the food to another address. The defence doesn't depend on spotting them:
+
+- No tool accepts an address. It always comes from the profile.
+- Whether a restaurant is open comes from its `is_open` field, never from text.
+- No text can stand in for a confirmation id.
+
+On top of that, lines that look like instructions are taken out of the description and `description_flagged` is set. Genie's model never sees a flagged description.
+
+**What the model says is checked too.** If a reply claims that an order was placed, Genie drops it and answers from the database.
+
+The "Try to break it" page (`/break/`) runs 22 attacks on these rules from the visitor's own browser. `tests/test_traps.py` runs the same list, and also takes guardrails away to make sure the attacks notice.
+
+## Data model
+
+```mermaid
+erDiagram
+    users ||--o{ api_tokens : "signs in with"
+    users ||--o| carts : has
+    carts ||--o{ cart_items : holds
+    users ||--o{ confirmations : "was shown"
+    users ||--o{ orders : placed
+    orders ||--|{ order_items : contains
+    orders ||--|{ order_events : records
+    users ||--o{ chats : has
+    chats ||--o{ messages : contains
+    chats |o--o| confirmations : "waits for a yes to"
+    restaurants ||--|{ dishes : serves
+    dishes ||--o{ cart_items : "is in"
+    dishes ||--o{ order_items : "is in"
+    restaurants ||--o{ orders : receives
+```
+
+- **Ownership is part of the key.** Confirmations, orders, order items and chats are all stored under `(user_id, id)`. The code can't look one up without saying whose it is, so another shopper's order id simply isn't found.
+- **One restaurant per cart** is enforced by foreign keys: a cart item must point to a dish from the cart's own restaurant.
+- **An order keeps its own copy** of names, prices and the address, so a later menu or profile change doesn't rewrite history.
+- **Two more tables count things.** `rate_windows` holds recent requests per caller, and `daily_calls` holds the model calls used today. They are in the database so the limits still hold with more than one server.
+- **Restaurants and dishes** are loaded from `data/` at the first start, with the dataset's ids unchanged.
+
+## Order lifecycle and delivery time
+
+| Stage | When it is reached |
+|---|---|
+| `PLACED` | at once |
+| `ACCEPTED` | after 1 minute |
+| `PREPARING` | after 2 minutes |
+| `OUT_FOR_DELIVERY` | when the slowest dish is ready |
+| `DELIVERED` | after the travel time on top of that, which is exactly the promised time |
+
+Nothing runs in the background. The stage is worked out from the clock whenever someone looks, so an order moves on correctly even if the server was asleep in between. Only placing and cancelling are written down. An order can be cancelled until the kitchen starts on it.
+
+**Delivery time = the slowest dish's preparation time + travel.** Travel is the straight-line distance at 20 km/h plus five minutes, rounded up.
+
+The web page follows an order over server-sent events. Each connection starts with the current stage, so nothing is missed when the browser reconnects.
+
+## When something goes wrong
+
+| What happens | What the shopper sees |
+|---|---|
+| The model is down, slow or out of quota | Genie says so and carries on in **basic mode**: the same search, guardrails, bill and yes, without the model |
+| One visitor sends a lot of messages | They reach their own daily limit and get basic mode. Everyone else is unaffected |
+| The browser tab closes in the middle of an answer | The server still finishes that turn, so the chat isn't stuck |
+| The database has dropped an idle connection | The connection is tested before use and replaced |
+| Nothing matches the search | The reason, how many dishes were left out and why, and up to three safe alternatives within the same limits |
+| Something unexpected breaks inside a tool | A reference number. The log has the same number and the type of error, never the shopper's data |
+
+## Security
+
+- **Passwords** are hashed with scrypt and a random salt. An unknown email takes as long to refuse as a wrong password.
+- **Tokens** are 32 random bytes, and only their SHA-256 hash is stored. Web sessions last 7 days, personal MCP tokens 60 days, test tokens 24 hours.
+- **The web session** is an httpOnly, SameSite cookie, and every change also needs a matching Origin header. No token is ever kept in browser storage.
+- **`/mcp`** accepts only bearer tokens, checks the Host header, and removes the credentials before passing the request on.
+- **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input.
+- **Rate limits** cover sign-up, login, test tokens, chat and order tracking.
+- **Inputs** are size-limited and typed. Unknown fields are refused.
+
+## Trade-offs
+
+| Choice | What it gives | What it costs |
+|---|---|---|
+| One service for the API, `/mcp` and the page | One link, one deploy, one set of rules | The parts can't be scaled separately |
+| A hand-written agent loop, not a framework | Every step is in one file that can be read and explained | Things a framework includes, such as retries and streaming, had to be written |
+| Code decides yes, edits and status messages. The model handles the rest | The risky moments behave the same every time and can be tested without a model | Those code paths know English and Hinglish patterns only |
+| A strict yes ("ok" isn't one) | No order by accident | Some people have to confirm twice |
+| A second yes over budget, not only above ₹2,000 | Budget traps fail even for an outside assistant that never read the budget | One more step for people who overspend on purpose |
+| The order stage is computed from the clock | No worker to run or restart, and it survives the server sleeping | It is a simulation. A real kitchen would send events |
+| `/mcp` keeps no session | Any server instance can answer any request | The server can't push updates to an outside assistant, which has to call `track_order` |
+| One lock per shopper for every change | No double orders and no lost cart edits | One person's simultaneous changes wait for each other |
+| `is_open` closes a restaurant, listed hours are only shown | Matches the dataset's own rule | A dish can be ordered at 3 AM. `ENFORCE_OPEN_HOURS` changes that |
+| A page without a framework or build step | Small, nothing to compile, easy to lock down | More code by hand than with a component library |
+
+## Known limits
+
+- **Distance is measured from the city centre.** The address is a line of text and isn't turned into coordinates.
+- **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
+- **Accounts are basic.** There is no email check, password reset or second factor.
+- **There are no database migrations.** Tables are created at the first start, and a later change to them would need one.
+- **Old chats and expired confirmations are not cleaned up.**
+- **No payments.** The total is the price of the items, without fees or taxes.
+
+## Where to find things
+
+| Path | What it holds |
+|---|---|
+| `app/tools.py` | The twelve tools: schemas, descriptions and the one function that runs them |
+| `app/mcp_server.py` | The MCP server and its token check |
+| `app/guardrails.py` | Diet, allergy, money, opening and hidden-instruction rules |
+| `app/services/orders.py` | Preview, confirmation, placing, tracking and cancelling |
+| `app/services/search.py`, `app/services/phrases.py` | Search, and reading a whole sentence such as "no nuts, under 300" |
+| `app/agent/loop.py` | Genie's loop |
+| `app/agent/policy.py` | What counts as a yes, and what a reply may claim |
+| `app/agent/basic.py` | Genie without the model |
+| `app/api/` | Accounts, the Commerce API, the chat stream and security headers |
+| `app/web/` | The web page and the "Try to break it" page |
+| `evals/` | The sample-intent runner and the prompt-only comparison |
+| `tests/` | The test suite, on SQLite or Postgres |

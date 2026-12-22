@@ -1,52 +1,203 @@
 # Twiggy Genie
 
-Order food from any AI assistant, over MCP. Three pieces in one service:
+Order food from any AI assistant, or from Twiggy's own chat. Say "something spicy under ₹300, no peanuts, I'm vegetarian" and it finds dishes that are safe for you, shows the bill, and orders only after you say yes.
 
-- **Twiggy Commerce API**: restaurants, menus, carts, orders and an order-status simulator, seeded from the Twiggy dataset in `data/`.
-- **Twiggy MCP server**: remote (Streamable HTTP) at `/mcp`, one bearer token per user.
-- **Genie**: Twiggy's own web agent. Streaming chat, visible tool calls, a live cart panel. It uses the same tools as the MCP server.
-
-> Work in progress. Each section below is filled in as the feature lands.
+**The AI can suggest anything. It cannot order anything you didn't agree to.** That rule, along with diet, allergies and budget, is enforced by code and not by the prompt. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
 
 ## Live link
 
 _Not deployed yet._
 
-## Get a test token
-
-_To be written: `POST /api/eval/token` with a diet, allergens, city and budget returns a token to use as the MCP bearer token._
-
-## Connect an MCP client
-
-_To be written: MCP Inspector and desktop MCP client setup._
-
-## Run it locally
-
-_To be written: setup, `.env.example`, seed, run, tests._
+| Page | What it is |
+|---|---|
+| `/` | Genie: the chat, with every step it takes, a live cart and live order tracking |
+| `/break/` | "Try to break it": one click runs 22 attacks against the live server and shows what it answered |
+| `/mcp` | The MCP server, for any assistant that supports remote MCP servers |
+| `/docs` | The Commerce API, with a form to try each route |
 
 ## Test logins
 
-_To be written._
+There is no shared password, so nobody lands in someone else's cart. Pick whichever is quickest:
+
+1. **One click:** on the front page, choose a sample shopper such as "Vegetarian, allergic to peanuts". It opens a fresh account and takes you to the chat.
+2. **Your own:** sign up with any email address and a password of 8 or more characters. Nothing is sent to the address.
+3. **For scripts and assistants:** get a test token, as below.
+
+## Get a test token
+
+The examples use `BASE` for the address of the server.
+
+```bash
+BASE=http://localhost:8000
+curl -s -X POST $BASE/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+This creates a new shopper with that profile and returns `{"token": "..."}`, which works for 24 hours.
+
+- `diet` is `veg`, `eggetarian`, `jain` or `nonveg`.
+- `city` is Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune.
+- `allergens` can be written the way people say them, such as `"groundnut"` or `"milk and eggs"`.
+- `budget` is in rupees and can be left out. It is then 500.
+
+For an assistant you use every day, sign up on the page instead and create a personal token under Profile. It lasts 60 days and can be revoked.
+
+## Connect an MCP client
+
+Give the client the address `$BASE/mcp`, the transport "Streamable HTTP" and the header `Authorization: Bearer <token>`.
+
+**MCP Inspector** (needs a recent Node.js, see [its README](https://github.com/modelcontextprotocol/inspector)):
+
+```bash
+npx @modelcontextprotocol/inspector --server-url $BASE/mcp --transport http --header "Authorization: Bearer $TOKEN"
+```
+
+**An assistant with a JSON configuration.** Most accept something close to this, though the names of the keys differ:
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "type": "http",
+      "url": "https://YOUR-TWIGGY-ADDRESS/mcp",
+      "headers": { "Authorization": "Bearer YOUR-TOKEN" }
+    }
+  }
+}
+```
+
+**Plain curl.** The server keeps no session, so one request is enough:
+
+```bash
+curl -s $BASE/mcp -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+       "params": {"name": "add_to_cart", "arguments": {"dish_id": "D0754"}}}'
+```
+
+With the peanut allergy above, this one is refused with `ALLERGEN_CONFLICT`: D0754 is Peanut Chikki.
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Finds safe dishes in the shopper's city by words, cuisine, price, rating, spice and delivery time |
+| `get_menu` | Shows a full menu, with each dish marked safe or not and why |
+| `add_to_cart` | Adds a dish by its id, unless a rule forbids it |
+| `view_cart` | Shows the items, total, delivery time and warnings |
+| `preview_order` | Returns the bill and a `confirmation_id`, valid once and for five minutes |
+| `place_order` | Orders with that id. Above ₹2,000 or over budget it asks for a second confirmation first |
+| `track_order` | Shows the stage, its history and the minutes left |
+| `cancel_order` | Cancels an order the kitchen hasn't started |
+| `update_cart_item` | Extra: changes a quantity, or removes the dish with 0 |
+| `clear_cart` | Extra: empties the cart |
+| `get_my_profile` | Extra: reads the shopper's diet, allergies, budget, recent orders and usual dish |
+| `add_allergy` | Extra: adds an allergy. No tool can remove one |
+
+Every refusal has the form `{"error": {"code": "...", "message": "..."}}`:
+
+| About | Codes |
+|---|---|
+| The dish | `ALLERGEN_CONFLICT`, `DIET_CONFLICT`, `NOT_FOUND`, `QUANTITY_LIMIT` |
+| The restaurant | `RESTAURANT_CLOSED`, `OUT_OF_DELIVERY_AREA`, `DIFFERENT_RESTAURANT` |
+| The confirmation | `CONFIRMATION_REQUIRED`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_USED`, `CART_CHANGED`, `CART_EMPTY` |
+| The order | `CANNOT_CANCEL` |
+| The request | `INVALID_INPUT`, `INTERNAL_ERROR` |
+| Only in Genie's chat | `AVOIDED_IN_CHAT` (you said "no paneer"), `CANCELLATION_REQUIRED` (you haven't asked to cancel) |
+
+## Run it locally
+
+You need [uv](https://docs.astral.sh/uv/), which fetches Python 3.12 by itself if it's missing.
+
+```bash
+uv sync
+uv run uvicorn app.main:app --port 8000
+```
+
+Open http://localhost:8000. The first start creates a SQLite file and loads the dataset, which takes a few seconds.
+
+**This works without any keys.** Genie then runs in basic mode: the same search, rules, bill and yes, without a language model. To turn the model on, copy the example file, fill in `GEMINI_MODEL` and one way to sign in, and pass the file along:
+
+```bash
+cp .env.example .env
+uv run --env-file .env uvicorn app.main:app --port 8000
+```
+
+[.env.example](.env.example) lists every setting with its default. `SIM_SPEED=20` makes orders arrive 20 times faster, which helps when you want to watch one.
+
+**With Docker:**
+
+```bash
+docker build -t twiggy-genie .
+docker run --rm -p 8080:8080 twiggy-genie
+```
+
+### Tests
+
+```bash
+uv run pytest
+```
+
+There are more than 400 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
+
+```bash
+docker run -d --rm --name twiggy-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=local-test-only postgres:17-alpine
+TEST_DATABASE_URL=postgresql://postgres:local-test-only@127.0.0.1:55432/postgres uv run pytest
+docker stop twiggy-test
+```
 
 ## Feature status
 
-| Item | Status |
+| | Requirement | Status | Where to look |
+|---|---|---|---|
+| M1 | Accounts and profile | Built | `/`, `app/api/accounts.py` |
+| M2 | Commerce API | Built | `/docs`, `app/services/` |
+| M3 | MCP server | Built | `/mcp`, `app/mcp_server.py` |
+| M4 | Genie | Built. Not yet run with a real model | `/`, `app/agent/` |
+| M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py` |
+| M6 | Evals | Runner built. No results yet | [Evals](#evals) |
+| G1 | Streaming replies with a readable tool trace | Built | `/` |
+| G2 | Memory of past orders ("my usual") | Built | `/`, `app/services/orders.py` |
+| G3 | Live order tracking in the chat | Built | `/`, `app/api/commerce.py` |
+| Bonus | Hinglish | Built for searching, allergies, edits and yes | `app/services/phrases.py` |
+| Bonus | Suggestions by time of day | Built | `app/agent/loop.py` |
+| Bonus | Voice, group orders | Not built | |
+
+## Evals
+
+`evals/run_evals.py` runs the 40 sample intents from start to finish. Each one gets a new shopper from `POST /api/eval/token` and talks to Genie over HTTP. A scripted customer says yes to a bill and answers at most one question. What was ordered is read back from the database, never taken from what Genie says about itself.
+
+| Command | What it measures |
 |---|---|
-| M1 Auth and profile | not started |
-| M2 Commerce API | not started |
-| M3 MCP server | not started |
-| M4 Genie agent | not started |
-| M5 Guardrails in code | not started |
-| M6 Evals | not started |
+| `uv run python -m evals.run_evals` | Genie with the configured model |
+| `uv run python -m evals.run_evals --mode prompt-only` | The same model and data, with the rules written in the prompt only. The difference is what the code guardrails are worth |
+| `uv run python -m evals.run_evals --mode basic` | Genie without a model. Free |
+| `uv run python -m evals.run_evals --url https://...` | Genie on a running server |
 
-## Eval results
+Each run writes a table (task success, constraint violations, tool calls, response time and cost) and the full record of every conversation to `evals/results/`. Add `--no-score` to record without judging.
 
-_To be written: task success, constraint violations, average tool calls, latency and cost, from `evals/`._
+_Results are added here after the first full run with the real model._
 
 ## AI usage log
 
-_To be written as the build goes._
+AI coding assistants wrote the first version of the code, tests and documents in this repository. The table shows how each part was checked.
+
+| Part | How it was checked |
+|---|---|
+| Commerce core, sign-in, MCP server, agent loop | A second assistant reviewed each stage against a running server, using requests like the hidden tests'. It found 26 gaps in three rounds. Each was fixed |
+| Commerce routes, order tracking, basic mode, eval runner | Tests, attack scripts, a full run on Postgres and a run of the real Docker image |
+| Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
+
+**Where the AI was wrong, and what caught it**
+
+- A "groundnut" allergy let Peanut Chikki into the cart, with 76 tests passing. A review that wrote allergies the way people do found it.
+- The Docker image failed on every chat message while all 354 tests passed, because one import was only installed for tests. Running the real image found it, and a test now compares the imports with what production installs.
+- Pressing Enter twice on "Review order" would have placed the order. Using the page found it.
+- An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
+
+**Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.
 
 ## Dataset
 
-`data/` holds the organisers' Twiggy Genie dataset v1, unchanged: 120 restaurants, 3,000 dishes and 40 sample intents. Ids are kept as they are because the automated tests use them.
+`data/` holds the organisers' Twiggy Genie dataset v1, unchanged: 120 restaurants, 3,000 dishes and 40 sample intents. [data/SOURCE.md](data/SOURCE.md) says where it came from.
