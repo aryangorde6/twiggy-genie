@@ -48,16 +48,16 @@ class Arguments(Model):
 
 
 class Search(Arguments):
-    query: str | None = None
-    cuisine: str | None = None
-    veg_only: bool = False
-    max_dish_price: int | None = None
-    min_rating: float | None = None
-    max_eta_minutes: int | None = None
-    min_spice: int | None = None
-    max_spice: int | None = None
-    include_closed: bool = False
-    limit: int = 10
+    query: str | None = Field(None, description="Dish, cuisine or venue. City, diet and allergens are applied automatically.")
+    cuisine: str | None = Field(None, description="Biryani, Chinese, Desserts, Healthy, North Indian, Seafood, South Indian or Street Food.")
+    veg_only: bool = Field(False, description="Restrict to vegetarian dishes only.")
+    max_dish_price: int | None = Field(None, description="Maximum unit price in Indian rupees.")
+    min_rating: float | None = Field(None, description="Minimum restaurant rating out of 5.")
+    max_eta_minutes: int | None = Field(None, description="Maximum delivery time in minutes, including prep.")
+    min_spice: int | None = Field(None, ge=0, le=5, description="Minimum spice level, 0-5 inclusive.")
+    max_spice: int | None = Field(None, ge=0, le=5, description="Maximum spice level, 0-5 inclusive.")
+    include_closed: bool = Field(False, description="Show closed restaurants for browsing only.")
+    limit: int = Field(10, description="Number of restaurants, clamped to 1-20.")
 
     @field_validator("limit")
     @classmethod
@@ -66,29 +66,29 @@ class Search(Arguments):
 
 
 class MenuRequest(Arguments):
-    restaurant_id: str
+    restaurant_id: str = Field(description="Restaurant id from search, e.g. R001.")
 
 
 class Add(Arguments):
-    dish_id: str
-    quantity: int = Field(1, ge=1, le=20)
+    dish_id: str = Field(description="Exact dish id from search or menu, e.g. D0001.")
+    quantity: int = Field(1, ge=1, le=20, description="Units to add, 1-20.")
 
 
 class Update(Arguments):
-    dish_id: str
-    quantity: int = Field(ge=0, le=20)
+    dish_id: str = Field(description="Exact dish id from search or menu, e.g. D0001.")
+    quantity: int = Field(ge=0, le=20, description="New quantity, 0 removes the item.")
 
 
 class Place(Arguments):
-    confirmation_id: str
+    confirmation_id: str = Field(description="Single-use id from the shown preview or second confirmation, only after a new yes.")
 
 
 class OrderRequest(Arguments):
-    order_id: str
+    order_id: str = Field(description="Order id returned by place_order.")
 
 
 class Allergy(Arguments):
-    allergen: str = Field(min_length=1, max_length=40)
+    allergen: str = Field(min_length=1, max_length=40, description="Allergen to add to the profile.")
 
 
 class Dish(Model):
@@ -240,6 +240,21 @@ class Tool:
     inputs: type[Model]
     output: type[BaseModel]
     description: str
+
+    @property
+    def title(self) -> str:
+        return self.service.__name__.replace("_", " ").capitalize()
+
+    @property
+    def read_only(self) -> bool:
+        return self.service in {
+            search.search_restaurants, menu.get_menu, cart.view_cart, cart.get_my_profile,
+            orders.track_order,
+        }
+
+    @property
+    def destructive(self) -> bool:
+        return self.service in {orders.place_order, orders.cancel_order, cart.clear_cart}
 
 
 TOOLS = {

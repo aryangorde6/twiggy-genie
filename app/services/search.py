@@ -162,7 +162,7 @@ def search_restaurants(
             results[r.id] = {
                 **restaurant_info(r, distance, at),
                 "eta_minutes": info["eta_minutes"],
-                "matched_on": matched_on,
+                "matched_on": "cuisine" if cuisine and not terms else matched_on,
                 "matching_dishes": [],
             }
         suggestions = results[r.id]["matching_dishes"]

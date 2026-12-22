@@ -220,3 +220,25 @@ def test_allergy_wording_live(live, allergy, dish, expected):
 
     assert invoke("add_to_cart", dish_id=dish).get("error", {}).get("code") == "ALLERGEN_CONFLICT"
     assert invoke("get_my_profile")["allergens"] == expected
+
+
+def test_assistant_tool_metadata_and_cuisine_source(live):
+    http, _ = live
+
+    async def run():
+        async with connect(http, eval_token(http)) as client:
+            for tool in (await client.list_tools()).tools:
+                assert tool.title and tool.annotations
+                assert tool.annotations.read_only_hint == (tool.name in {
+                    "search_restaurants", "get_menu", "view_cart", "get_my_profile", "track_order",
+                })
+                assert tool.annotations.destructive_hint == (tool.name in {
+                    "place_order", "cancel_order", "clear_cart",
+                })
+                for field in tool.input_schema["properties"].values():
+                    assert field["description"]
+            results = await call(client, "search_restaurants", cuisine="South Indian")
+            assert results["restaurants"]
+            assert all(r["matched_on"] == "cuisine" for r in results["restaurants"])
+
+    asyncio.run(run())

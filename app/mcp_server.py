@@ -23,7 +23,10 @@ def _entries(value: str) -> list[str]:
 def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTTPSessionManager:
     tools = {
         name: types.Tool(
-            name=name, description=spec.description,
+            name=name, title=spec.title, description=spec.description,
+            annotations=types.ToolAnnotations(
+                readOnlyHint=spec.read_only, destructiveHint=spec.destructive, openWorldHint=False,
+            ),
             inputSchema=spec.inputs.model_json_schema(), outputSchema=spec.output.model_json_schema(),
         )
         for name, spec in TOOLS.items()
