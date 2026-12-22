@@ -91,3 +91,13 @@ def status_sentence(order: dict, hindi: bool) -> str:
         left = order["minutes_left"]
         text += f" Lagbhag {left} minute baaki hain." if hindi else f" About {left} minutes left."
     return text
+
+
+def wants_cancel(message: str) -> bool:
+    """Require a direct instruction, excluding negations and policy questions."""
+    text = " ".join(message.casefold().strip(" .,！!").split())
+    return bool(re.fullmatch(
+        r"(?:(?:please|pls|kindly|can you|could you|i want to|mera|mer[aie] order|my order) )*"
+        r"(?:cancel|radd|rad)(?: (?:it|my|the|this|last|order|please|karo|kar do|kardo|"
+        r"[0-9a-f]{32}))*[?]?", text,
+    ))

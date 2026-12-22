@@ -287,3 +287,19 @@ def test_negated_status_and_verified_tracking_in_a_new_chat(sessions):
     assert data(tracked, "order_status")[0]["order_id"] == oid
     assert "40" in data(tracked, "text")[-1]["text"] and "999" not in repr(tracked)
     assert oid in repr(model.requests[0])
+
+
+@pytest.mark.parametrize("text,allowed", [
+    ("show me desserts", False), ("don't cancel it", False), ("can I cancel?", False),
+    ("cancel", True), ("cancel kar do", True), ("radd", True), ("please cancel my order", True),
+])
+def test_cancellation_requires_latest_request(sessions, text, allowed):
+    cid = prepare(sessions)
+    _, placed = run(sessions, ScriptedModel([]), "yes", cid)
+    oid = data(placed, "order_status")[0]["order_id"]
+    model = ScriptedModel([Reply(tool="cancel_order", arguments={"order_id": oid})])
+    _, events = run(sessions, model, text)
+    if not allowed:
+        assert data(events, "guardrail")[0]["code"] == "CANCELLATION_REQUIRED"
+    with sessions() as db:
+        assert (db.get(Order, (1, oid)).cancelled_at is not None) == allowed

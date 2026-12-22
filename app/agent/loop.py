@@ -53,7 +53,9 @@ class Genie:
         label = TOOLS[name].title if name in TOOLS else "Unknown tool"
         yield event("tool_call", name=name, label=label, arguments=policy.clean(args))
         start = perf_counter()
-        if name == "place_order":
+        if name == "cancel_order" and not policy.wants_cancel(self.turn.message):
+            result = common.error("CANCELLATION_REQUIRED", "Ask me to cancel an order first.")
+        elif name == "place_order":
             # A model tool request can never satisfy this gate. On an affirmative
             # turn the server handles placement as its first and only decision.
             if self.calls == 1 and self.turn.previous_preview and policy.is_yes(self.turn.message):
@@ -298,6 +300,9 @@ class Genie:
             name = reply.tool
             args = policy.clean(reply.arguments)
             result = yield from self._tool(name, **args)
+            if name == "cancel_order" and "error" in result:
+                yield from self.say(result["error"]["message"])
+                return
             if name in {"track_order", "cancel_order"} and "order_id" in result:
                 yield from self.say(policy.status_sentence(result, self.hindi))
                 return
