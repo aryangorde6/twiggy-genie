@@ -144,3 +144,16 @@ def test_dropped_stream_unlocks_before_garbage_collection():
         finally:
             release.set()
             gc.enable()
+
+
+def test_chat_takes_a_test_token_and_new_accounts_share_one_address_cap():
+    settings = Settings(daily_model_calls_per_address=3)
+    with running_server(ScriptedModel([Reply(text="Hello!")] * 9), settings) as (client, _):
+        codes = []
+        for _ in range(4):
+            token = client.post("/api/eval/token", json={
+                "diet": "veg", "allergens": [], "city": "Mumbai"}).json()["token"]
+            with httpx.Client(base_url=client.base_url, trust_env=False, timeout=10,
+                              headers={"Authorization": f"Bearer {token}"}) as api:
+                codes.append([v["code"] for k, v in send(api, "hello") if k == "error"])
+        assert codes == [[], [], [], ["USER_DAILY_LIMIT"]]

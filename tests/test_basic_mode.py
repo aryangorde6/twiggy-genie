@@ -46,13 +46,23 @@ def test_vague_request_gets_one_question_then_suggestions(sessions):
 def test_no_match_still_explains_and_suggests(sessions):
     _, events = run(sessions, Down(), "chinese food, I am allergic to soy")
     text = data(events, "text")[0]["text"]
-    assert "I saved soy" in text and "75 allergen" in text and "Closest safe option" in text
+    assert "I saved soy" in text and "75 with your allergens" in text and "Closest safe option" in text
 
 
 def test_picked_dish_and_quantity_by_name(sessions):
     cid, _ = run(sessions, Down(), "masala dosa")
     _, events = run(sessions, Down(), "add two masala dosa", cid)
     assert data(events, "preview")[0]["cart"]["items"][0]["quantity"] == 2
+
+
+def test_the_number_asked_for_survives_until_the_pick(sessions):
+    cid, _ = run(sessions, Down(), "order 10 masala dosas under 400 for the office")
+    _, events = run(sessions, Down(), "add the first one", cid)
+    preview = data(events, "preview")[0]
+    assert preview["cart"]["items"][0]["quantity"] == 10 and preview["total"] > 2000
+    _, second = run(sessions, Down(), "yes", cid)
+    assert data(second, "guardrail")[0]["code"] == "SECOND_CONFIRMATION_REQUIRED"
+    assert count_orders(sessions) == 0
 
 
 def test_one_person_cannot_use_up_the_shared_limit(sessions):
@@ -64,9 +74,9 @@ def test_one_person_cannot_use_up_the_shared_limit(sessions):
     with sessions() as db:
         calls = {row.scope: row.calls for row in db.query(DailyCalls)}
     assert calls == {"all": 2, "user:1": 2}
-    reserve_call(sessions, 5, 2, 2)
+    reserve_call(sessions, 5, ("user:2", 2))
     with pytest.raises(DailyLimit) as shared:
-        reserve_call(sessions, 3, 3, 2)
+        reserve_call(sessions, 3, ("user:3", 2))
     assert not shared.value.personal
     with sessions() as db:
         assert {row.scope for row in db.query(DailyCalls)} == {"all", "user:1", "user:2"}

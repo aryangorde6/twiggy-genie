@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPBearer
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -15,7 +16,7 @@ from app.models import User
 from app.services.cart import get_my_profile
 from app.services.common import load_user
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", tags=["account"])
 City = Annotated[str, AfterValidator(canonical_city)]
 Diet = Literal["veg", "eggetarian", "jain", "nonveg"]
 Allergen = Annotated[str, Field(max_length=40)]
@@ -110,6 +111,25 @@ def cookie_user(request: Request, db: Database) -> int:
 
 
 CurrentUser = Annotated[int, Depends(cookie_user)]
+_bearer = HTTPBearer(auto_error=False, description="A token from POST /api/eval/token or your profile page.")
+
+
+def _shopper(request: Request, _: Annotated[object, Depends(_bearer)]) -> int:
+    """The web cookie, or the bearer token used for /mcp."""
+    header = request.headers.get("authorization")
+    with request.app.state.sessions.begin() as db:
+        if header is None:
+            return cookie_user(request, db)
+        # A browser never sends a bearer token on its own, so no Origin check is needed.
+        scheme, _, token = header.partition(" ")
+        uid = (auth.token_owner(db, token.strip(), ("mcp", "eval"))
+               if scheme.casefold() == "bearer" else None)
+    if uid is None:
+        raise HTTPException(401, "Invalid token.", headers={"WWW-Authenticate": "Bearer"})
+    return uid
+
+
+Shopper = Annotated[int, Depends(_shopper)]
 
 
 def _sign_in(db: Session, user: User, request: Request, response: Response) -> dict:

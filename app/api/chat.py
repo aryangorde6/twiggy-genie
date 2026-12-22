@@ -5,11 +5,12 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import auth
 from app.agent import policy, store
 from app.agent.loop import Genie
-from app.api.accounts import CurrentUser, Database
+from app.api.accounts import Database, Shopper, client_ip
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", tags=["chat"])
 
 
 class ChatRequest(BaseModel):
@@ -43,12 +44,12 @@ class ChatResponse(StreamingResponse):
 
 
 @router.post("/chat")
-def chat(body: ChatRequest, request: Request, uid: CurrentUser):
+def chat(body: ChatRequest, request: Request, uid: Shopper):
     state = request.app.state
     try:
         turn = store.begin_turn(
             state.sessions, uid, body.chat_id, policy.clean(body.message),
-            state.settings.chat_messages_per_minute,
+            state.settings.chat_messages_per_minute, visitor=auth.token_hash(client_ip(request))[:16],
         )
     except store.ChatError as exc:
         raise HTTPException(exc.status, str(exc)) from None
@@ -57,7 +58,7 @@ def chat(body: ChatRequest, request: Request, uid: CurrentUser):
 
 
 @router.get("/chat/{chat_id}")
-def read_chat(chat_id: str, uid: CurrentUser, db: Database):
+def read_chat(chat_id: str, uid: Shopper, db: Database):
     try:
         return {"chat_id": chat_id, "messages": store.history(db, uid, chat_id)}
     except store.ChatError as exc:

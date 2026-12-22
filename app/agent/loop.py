@@ -54,16 +54,18 @@ class Genie:
     def offer(self, dishes: list[dict]) -> None:
         """Remember what was listed, so "the second one" still works on the next turn."""
         self.details["options"] = [
-            {key: dish[key] for key in ("id", "name", "price", "restaurant_name")} for dish in dishes
+            {key: dish[key] for key in ("id", "name", "price", "restaurant_name", "quantity") if key in dish}
+            for dish in dishes
         ]
 
     def _reserve(self):
         if monotonic() > self.deadline:
             raise ModelUnavailable("This turn ran out of time.")
-        store.reserve_call(
-            self.sessions, self.settings.daily_model_call_limit,
-            self.turn.user_id, self.settings.daily_model_calls_per_user,
-        )
+        personal = [(f"user:{self.turn.user_id}", self.settings.daily_model_calls_per_user)]
+        if self.turn.visitor:
+            # Making more accounts does not make more calls.
+            personal.append((f"address:{self.turn.visitor}", self.settings.daily_model_calls_per_address))
+        store.reserve_call(self.sessions, self.settings.daily_model_call_limit, *personal)
         self.attempts += 1
 
     def _run(self, name: str, args: dict) -> dict:
@@ -141,7 +143,7 @@ class Genie:
                     f"lagbhag {data['eta_minutes']} minute mein hogi."
                 )
                 if data["cart"]["warnings"]:
-                    data["message_for_user"] += " Dhyaan dein — " + ", ".join(data["cart"]["warnings"])
+                    data["message_for_user"] += " Dhyaan dein: " + ", ".join(data["cart"]["warnings"])
         yield event("preview", **data)
         message = lead + data["message_for_user"]
         if not second:
@@ -250,13 +252,15 @@ class Genie:
 
     def no_match(self, result: dict):
         """Say why nothing fits and offer the closest safe dish. The words come from the search."""
-        labels = {"ALLERGEN_CONFLICT": "allergen", "DIET_CONFLICT": "diet",
-                  "RESTAURANT_CLOSED": "closed restaurant"}
-        reasons = [f"{count} {labels[code]}" for code, count in result["excluded"].items() if count]
+        labels = {"ALLERGEN_CONFLICT": "with your allergens", "DIET_CONFLICT": "outside your diet",
+                  "RESTAURANT_CLOSED": "at closed restaurants"}
+        if self.hindi:
+            labels = {"ALLERGEN_CONFLICT": "mein aapka allergen hai", "DIET_CONFLICT": "aapki diet ke bahar",
+                      "RESTAURANT_CLOSED": "band restaurant ki"}
+        left_out = ", ".join(f"{count} {labels[code]}" for code, count in result["excluded"].items() if count)
         reason = "In filters ke saath koi dish nahi mili." if self.hindi else result["note"]
-        if reasons:
-            reason += " " + ("Hataaye gaye matches" if self.hindi else "Excluded matches")
-            reason += " — " + ", ".join(reasons) + "."
+        if left_out:
+            reason += f" Dishes jo hata di: {left_out}." if self.hindi else f" Dishes left out: {left_out}."
         if not result["alternatives"]:
             none = "Koi safe option nahi mila." if self.hindi else "No safe alternative fits these limits."
             yield from self.say(f"{reason} {none}")
@@ -264,7 +268,7 @@ class Genie:
         self.offer(result["alternatives"])
         dish = result["alternatives"][0]
         label = "Paas ka safe option" if self.hindi else "Closest safe option"
-        yield from self.say(f"{reason} {label} — {dish['name']} ({dish['restaurant_name']}, "
+        yield from self.say(f"{reason} {label}: {dish['name']} ({dish['restaurant_name']}, "
                             f"₹{dish['price']}, {dish['eta_minutes']} min).")
 
     def _suggest_meal(self, profile: dict):
@@ -286,7 +290,7 @@ class Genie:
         dish = venue["matching_dishes"][0]
         self.offer([{**dish, "restaurant_name": venue["name"]}])
         label = "Paas ka safe option" if self.hindi else "Closest safe option"
-        yield from self.say(f"{lead} {label} — {dish['name']} ({venue['name']}, ₹{dish['price']}).")
+        yield from self.say(f"{lead} {label}: {dish['name']} ({venue['name']}, ₹{dish['price']}).")
 
     def _correct_status(self, profile: dict):
         """The model claimed an order without one. Answer from the database instead."""
@@ -331,7 +335,7 @@ class Genie:
                 yield from self._approve()
                 return
             if policy.is_weak_yes(self.turn.message):
-                lead = "Pakka karne ke liye — " if self.hindi else "Just to be sure. "
+                lead = "Pakka karne ke liye: " if self.hindi else "Just to be sure. "
                 yield from self.show_preview((yield from self.tool("preview_order")), lead=lead)
                 return
 

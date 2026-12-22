@@ -9,6 +9,7 @@ import re
 from app.agent import policy, prompts
 from app.guardrails import words
 from app.services import common
+from app.services.phrases import parse
 from app.services.search import undecided
 
 _NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ek": 1, "do": 2, "teen": 3}
@@ -16,8 +17,14 @@ _ORDINALS = {"first": 1, "1st": 1, "pehla": 1, "second": 2, "2nd": 2, "dusra": 2
              "3rd": 3, "teesra": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5}
 
 
+def _amount(message: str) -> int:
+    """The 10 in "order 10 paneer biryanis under 300", after the price is read out of it."""
+    count = re.search(r"\b(\d{1,2}|" + "|".join(_NUMBERS) + r")\b", parse(message).rest)
+    return 1 if not count else max(1, min(_NUMBERS.get(count[1]) or int(count[1]), 20))
+
+
 def _picked(message: str, options: list[dict]) -> tuple[dict, int] | None:
-    """"add 2", "the second one", "two of number 1" or the name of a dish that was just listed."""
+    """"add 2", "the second one" or the name of a dish that was just listed."""
     text = " ".join(re.sub(r"[.,!]", " ", message.casefold()).split())
     position = next((n for word, n in _ORDINALS.items() if re.search(rf"\b{word}\b", text)), None)
     if position is None:
@@ -26,17 +33,15 @@ def _picked(message: str, options: list[dict]) -> tuple[dict, int] | None:
         match = match or re.search(r"\b(?:option|number) (\d)\b", text)
         position = int(match[1]) if match else None
     if position is not None:
-        return (options[position - 1], 1) if 1 <= position <= len(options) else None
+        if not 1 <= position <= len(options):
+            return None
+        return options[position - 1], options[position - 1].get("quantity", 1)
     if not re.match(r"(?:please |i'll |i will |ok )?(?:add|order|get|take|have|dedo)\b", text):
         return None
     listed = [(option, set(words(option["name"]))) for option in options]
     said = set(words(text)) & set().union(*(names for _, names in listed))
     match = next((option for option, names in listed if said and said <= names), None)
-    if not match:
-        return None
-    count = re.search(r"\b(\d{1,2}|" + "|".join(_NUMBERS) + r")\b", text)
-    amount = 1 if not count else _NUMBERS.get(count[1]) or int(count[1])
-    return match, max(1, min(amount, 20))
+    return (match, _amount(message)) if match else None
 
 
 def _listing(options: list[dict]) -> str:
@@ -81,17 +86,16 @@ def reply(genie, profile: dict):
     if "error" in result:
         yield from genie.say(result["error"]["message"])
         return
-    found = [{**dish, "restaurant_name": venue["name"]}
+    amount = _amount(message)
+    found = [{**dish, "restaurant_name": venue["name"], "quantity": amount}
              for venue in result["restaurants"] for dish in venue["matching_dishes"][:1]][:3]
     if not found:
         yield from genie.no_match(result)
         return
     genie.offer(found)
     meal = prompts.meal_at(common.now())
-    lead = ("Yeh safe hain." if hindi else "These are safe for you.")
+    lead = result["note"] or ("Yeh safe hain." if hindi else "These are safe for you.")
     if undecided(message):
         lead = f"{meal.capitalize()} ke liye yeh safe hain." if hindi else f"Safe picks for {meal}."
-    if result["note"]:
-        lead = result["note"] + " " + lead
     ask = "Number bolein, jaise \"add 1\"." if hindi else 'Say a number, such as "add 1".'
     yield from genie.say(f"{lead} {_listing(found)} {ask}")

@@ -39,6 +39,7 @@ class Turn:
     asked: bool
     previous_preview: str | None
     exclusions: frozenset[str]
+    visitor: str | None = None
 
 
 def history(db: Session, uid: int, chat_id: str, limit: int | None = None) -> list[dict]:
@@ -63,7 +64,7 @@ def _left_out(db: Session, chat: Chat, message: str) -> list[str]:
 
 
 def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
-               message: str, per_minute: int) -> Turn:
+               message: str, per_minute: int, visitor: str | None = None) -> Turn:
     with sessions.begin() as db:
         if not allow_request(db, str(uid), "chat", per_minute):
             raise ChatError(429, "Chat limit reached. Try again in a minute.")
@@ -81,7 +82,7 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
             raise ChatError(409, "This chat is still answering your previous message.")
         chat.exclusions = _left_out(db, chat, message)
         turn = Turn(uid, chat.id, uuid4().hex, message, history(db, uid, chat.id, 16),
-                    chat.asked, chat.pending_id, frozenset(chat.exclusions))
+                    chat.asked, chat.pending_id, frozenset(chat.exclusions), visitor)
         # Every new user turn consumes the opportunity to approve the last preview.
         chat.pending_id = None
         chat.active_turn = turn.turn_id
@@ -112,16 +113,13 @@ def finish_turn(sessions: sessionmaker, turn: Turn, text: str, details: dict,
         ))
 
 
-def reserve_call(sessions: sessionmaker, limit: int, user_id: int | None = None,
-                 per_user: int | None = None) -> None:
+def reserve_call(sessions: sessionmaker, limit: int, *personal: tuple[str, int]) -> None:
     """Count each provider attempt, including retries, across all instances.
 
-    The personal cap comes first, so one visitor can never use up the shared one.
+    Personal caps come first, so one visitor can never use up the shared one.
     """
     day = common.now().astimezone(IST).date().isoformat()
-    caps = [("all", limit)]
-    if user_id is not None and per_user is not None:
-        caps.insert(0, (f"user:{user_id}", per_user))
+    caps = [*personal, ("all", limit)]
     with sessions.begin() as db:
         insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
         for scope, cap in caps:
@@ -129,6 +127,6 @@ def reserve_call(sessions: sessionmaker, limit: int, user_id: int | None = None,
                 index_elements=["day", "scope"], set_={"calls": DailyCalls.calls + 1},
                 where=DailyCalls.calls < cap,
             ).returning(DailyCalls.calls)
-            # Raising here also rolls back the personal count.
+            # Raising here also rolls back the counts before it.
             if not cap or db.scalar(query) is None:
                 raise DailyLimit(personal=scope != "all")

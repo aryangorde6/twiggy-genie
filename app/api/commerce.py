@@ -8,13 +8,13 @@ import json
 from time import monotonic
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app import auth
-from app.api.accounts import cookie_user
+from app.api.accounts import Shopper
 from app.models import Order
 from app.services import orders as order_service
 from app.tools import Add, Cart, Menu, Placed, Preview, Refusal, Results, Search, call_tool
@@ -30,22 +30,6 @@ FINAL = {"DELIVERED", "CANCELLED"}
 CHECK_SECONDS = 10
 # The browser reconnects by itself, so no request stays open for a whole delivery.
 STREAM_SECONDS = 240
-
-
-def _shopper(request: Request) -> int:
-    header = request.headers.get("authorization")
-    with request.app.state.sessions.begin() as db:
-        if header is None:
-            return cookie_user(request, db)
-        # A bearer token is never sent by a browser on its own, so no Origin check is needed.
-        scheme, _, token = header.partition(" ")
-        uid = auth.token_owner(db, token.strip(), ("mcp", "eval")) if scheme.casefold() == "bearer" else None
-    if uid is None:
-        raise HTTPException(401, "Invalid token.", headers={"WWW-Authenticate": "Bearer"})
-    return uid
-
-
-Shopper = Annotated[int, Depends(_shopper)]
 
 
 def _run(request: Request, uid: int, tool: str, **arguments):

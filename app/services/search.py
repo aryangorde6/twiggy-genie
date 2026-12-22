@@ -18,7 +18,7 @@ FILLERS = set("""
     breakfast lunch dinner meal snack brunch tonight today now and with from restaurant
     in on of or that which it is are am be can could you will do not nothing arrive deliver delivery
     minute min fast quick soon light nice good best tasty great any anything all else more too very
-    thoda town place near nearby around dish item option suggest recommend whatever they there half full plate allergic allergy hungry
+    thoda town place near nearby around office home party friend family team everyone dish item option suggest recommend whatever they there half full plate allergic allergy hungry
     kuch mujhe chahiye chaiye khana khane mein me ka ki ke hai ho do dedo karo batao accha acha aur ya
 """.split())
 _MODIFIERS = {"veg", "vegetarian", "vegan", "eggless", "nonveg", "jain", "mild", "spicy"}

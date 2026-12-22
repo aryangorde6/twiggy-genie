@@ -18,6 +18,7 @@ class Settings(BaseModel):
     model_timeout_seconds: float = Field(default=15, gt=0, le=30)
     daily_model_call_limit: int = Field(default=1000, ge=0)
     daily_model_calls_per_user: int = Field(default=60, ge=0)
+    daily_model_calls_per_address: int = Field(default=300, ge=0)
     chat_messages_per_minute: int = Field(default=10, ge=1)
     input_usd_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     output_usd_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
