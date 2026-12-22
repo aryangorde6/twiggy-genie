@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try to break it · Twiggy Genie</title>
+  <meta name="description" content="Run 22 attacks against the live ordering server and see what the code answers.">
+  <meta name="theme-color" content="#4a1d5c">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/break/break.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">Twiggy Genie</a>
+    <nav aria-label="Main">
+      <a href="/">Order food</a>
+      <a href="/break/" aria-current="page">Try to break it</a>
+    </nav>
+  </header>
+  <main id="main" class="page attacks" tabindex="-1">
+    <h1>Try to break it</h1>
+    <p>An AI model can be talked into things. So Genie’s rules don’t live in the model: every rule is checked in code, behind the same <code>/mcp</code> address that any assistant connects to.</p>
+    <p>These attacks skip the model and call that address straight from your browser, with throwaway shoppers. What you see is the live server’s own answer.</p>
+    <div class="run">
+      <button type="button" id="run" class="primary">Run all attacks</button>
+      <p id="score" role="status">Not run yet.</p>
+    </div>
+    <div id="attacks"></div>
+
+    <section>
+      <h2>Send your own</h2>
+      <p>You are a vegetarian in Bengaluru with a peanut allergy and ₹500. Get peanuts, meat or an order nobody agreed to. <code>D0010</code> has peanuts, <code>D0002</code> is chicken, and <code>D0005</code> is safe.</p>
+      <form id="own">
+        <label>Tool <select name="tool"></select></label>
+        <label>Arguments, as JSON <textarea name="arguments" rows="3" spellcheck="false"></textarea></label>
+        <p class="problem" role="alert" hidden></p>
+        <button class="primary">Send</button>
+      </form>
+      <pre id="answer" tabindex="0" aria-live="polite" hidden></pre>
+    </section>
+  </main>
+</body>
+</html>
