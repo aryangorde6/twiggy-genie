@@ -1,0 +1,62 @@
+import { api } from "./api.js";
+import { loadCart } from "./cart.js";
+import { openChat } from "./chat.js";
+import { renderOrders, stopFollowingAll } from "./orders.js";
+import { renderProfile } from "./profile.js";
+import { state, update } from "./state.js";
+import { setUpWelcome } from "./welcome.js";
+
+const byId = (id) => document.getElementById(id);
+const TITLES = { chat: "Chat", cart: "Cart", orders: "Orders", profile: "Profile" };
+const banner = byId("banner");
+
+function report(error) {
+  if (error.status === 401) return;
+  banner.textContent = error.message;
+  banner.hidden = false;
+}
+
+// #/orders and friends are places on this page. The cart is a place only on small screens.
+function route() {
+  if (!state.profile || (location.hash && !location.hash.startsWith("#/"))) return;
+  const name = location.hash.slice(2);
+  const view = name in TITLES ? name : "chat";
+  document.body.dataset.view = view;
+  document.title = `${TITLES[view]} · Twiggy Genie`;
+  byId("chat").hidden = view !== "chat" && view !== "cart";
+  byId("orders").hidden = view !== "orders";
+  byId("profile").hidden = view !== "profile";
+  for (const link of document.querySelectorAll("[data-nav]")) {
+    if (link.dataset.nav === view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (view === "orders") renderOrders(byId("orders")).catch(report);
+  if (view === "profile") renderProfile(byId("profile"), signedOut);
+}
+
+function signedIn(profile) {
+  update({ profile });
+  banner.hidden = true;
+  byId("welcome").hidden = true;
+  byId("cart").hidden = false;
+  document.querySelectorAll("[data-signed-in]").forEach((link) => { link.hidden = false; });
+  route();
+  Promise.all([loadCart(), openChat()]).catch(report);
+}
+
+function signedOut() {
+  stopFollowingAll();
+  sessionStorage.clear();
+  update({ profile: null, cart: null });
+  delete document.body.dataset.view;
+  history.replaceState(null, "", "/");
+  document.title = "Twiggy Genie: order food by chatting";
+  for (const id of ["chat", "orders", "profile", "cart"]) byId(id).hidden = true;
+  document.querySelectorAll("[data-signed-in]").forEach((link) => { link.hidden = true; });
+  byId("welcome").hidden = false;
+}
+
+setUpWelcome(signedIn);
+window.addEventListener("hashchange", route);
+window.addEventListener("signed-out", () => { if (state.profile) signedOut(); });
+api("/profile").then(signedIn, (error) => { signedOut(); report(error); });

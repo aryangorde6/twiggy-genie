@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie: order food by chatting</title>
+  <meta name="description" content="Tell Genie what you feel like eating. It keeps to your diet and allergies, shows the bill, and orders only after you say yes.">
+  <meta name="theme-color" content="#4a1d5c">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="bar">
+    <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">Twiggy Genie</a>
+    <nav aria-label="Main">
+      <a href="#/" data-nav="chat" data-signed-in hidden>Chat</a>
+      <a href="#/orders" data-nav="orders" data-signed-in hidden>Orders</a>
+      <a href="#/profile" data-nav="profile" data-signed-in hidden>Profile</a>
+      <a href="/break/">Try to break it</a>
+    </nav>
+  </header>
+
+  <p id="banner" class="banner" role="alert" hidden></p>
+  <noscript><p class="banner">Genie needs JavaScript to chat. The ordering tools also work without it, at /mcp.</p></noscript>
+
+  <main id="main" tabindex="-1">
+    <section id="welcome" class="welcome" hidden>
+      <div class="pitch">
+        <h1>Order food by chatting. Nothing is ordered until you say yes.</h1>
+        <p>Say it the way you would to a friend: “kuch spicy under ₹300, no peanuts”. Genie searches 120 restaurants in 6 cities, leaves out what you can’t eat, and shows the bill first.</p>
+        <h2>Try it as</h2>
+        <div id="samples" class="samples"></div>
+        <p class="quiet">Each one opens a throwaway account with those details filled in. Nothing to type.</p>
+      </div>
+      <div class="account">
+        <div class="tabs" role="tablist" aria-label="Account">
+          <button type="button" role="tab" id="tab-login" aria-controls="login" aria-selected="true">Log in</button>
+          <button type="button" role="tab" id="tab-signup" aria-controls="signup" aria-selected="false" tabindex="-1">Sign up</button>
+        </div>
+        <form id="login" role="tabpanel" aria-labelledby="tab-login">
+          <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+          <p class="problem" role="alert" hidden></p>
+          <button class="primary">Log in</button>
+        </form>
+        <form id="signup" role="tabpanel" aria-labelledby="tab-signup" hidden>
+          <label>Name <span class="optional">optional</span> <input name="name" autocomplete="name" maxlength="100"></label>
+          <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+          <label>Password <span class="optional">8 characters or more</span> <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="256" required></label>
+          <div data-profile-fields></div>
+          <p class="problem" role="alert" hidden></p>
+          <button class="primary">Create account</button>
+        </form>
+      </div>
+      <figure>
+        <figcaption>One sentence in, one bill to approve. This is a picture of a real answer, not a live chat.</figcaption>
+        <div id="example" class="example" inert></div>
+      </figure>
+    </section>
+
+    <section id="chat" class="chat" aria-label="Chat with Genie" hidden>
+      <h1 class="visually-hidden">Chat with Genie</h1>
+      <div id="messages" class="messages"></div>
+      <div class="dock">
+        <a id="cartbar" class="cartbar" href="#/cart" hidden></a>
+        <form id="composer" class="composer">
+          <label class="visually-hidden" for="message">Message Genie</label>
+          <textarea id="message" rows="1" maxlength="1000" placeholder="What do you feel like eating?" enterkeyhint="send"></textarea>
+          <button class="primary">Send</button>
+        </form>
+        <p class="quiet"><button type="button" id="newchat" class="link">New chat</button> starts over. Your cart and allergies stay.</p>
+      </div>
+    </section>
+
+    <section id="orders" class="page" hidden></section>
+    <section id="profile" class="page" hidden></section>
+  </main>
+
+  <aside id="cart" class="cart" aria-label="Your cart" hidden></aside>
+</body>
+</html>

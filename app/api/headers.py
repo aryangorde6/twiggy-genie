@@ -41,6 +41,9 @@ class SecurityHeaders:
                 headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=(self)"
                 if scope["path"].startswith(("/api/", "/mcp")):
                     headers["Cache-Control"] = "no-store"
+                else:
+                    # Browsers check for a new version each time, so a fix reaches everyone at once.
+                    headers.setdefault("Cache-Control", "no-cache")
                 if scope["scheme"] == "https" or (scope["app"].state.settings.public_url or "").startswith("https://"):
                     headers["Strict-Transport-Security"] = "max-age=31536000"
             await send(message)
