@@ -1,17 +1,18 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app import config
 from app.geo import haversine_km, travel_minutes
-from app.guardrails import allergen_conflicts, dish_safety, taking_orders
+from app.guardrails import allergen_conflicts, avoided, dish_safety, taking_orders
 from app.models import Dish, Restaurant, User
 
 MESSAGES = {
     "CART_EMPTY": "Your cart is empty.",
     "ALLERGEN_CONFLICT": "This dish contains one of your allergens.",
     "DIET_CONFLICT": "This dish does not match your diet.",
+    "AVOIDED_IN_CHAT": "You asked to leave this food out of the chat.",
     "RESTAURANT_CLOSED": "This restaurant is closed.",
     "OUT_OF_DELIVERY_AREA": "This restaurant is outside your city.",
     "DIFFERENT_RESTAURANT": "Clear your cart before switching restaurants.",
@@ -59,14 +60,29 @@ def serviceability(user: User, restaurant: Restaurant, at: datetime) -> str | No
     return None
 
 
+def chat_exclusions(db: Session | None) -> frozenset[str]:
+    """Foods left out of the current chat. Set per call by call_tool and never stored on the user."""
+    return db.info.get("exclusions", frozenset()) if db else frozenset()
+
+
 def unsafe_reasons(user: User, dish: Dish) -> list[str]:
-    return dish_safety(user.diet, user.allergens, dish.veg_type, dish.jain_friendly, dish.allergens, dish.name)
+    reasons = dish_safety(
+        user.diet, user.allergens, dish.veg_type, dish.jain_friendly, dish.allergens, dish.name,
+    )
+    if avoided(chat_exclusions(object_session(user)), dish.allergens, dish.name):
+        reasons.append("AVOIDED_IN_CHAT")
+    return reasons
 
 
 def refusal_message(user: User, dish: Dish, code: str) -> str:
     if code == "ALLERGEN_CONFLICT":
         conflicts = allergen_conflicts(user.allergens, dish.allergens, dish.name)
         return f"{dish.name} conflicts with your allergens: {', '.join(conflicts)}."
+    if code == "AVOIDED_IN_CHAT":
+        foods = avoided(chat_exclusions(object_session(user)), dish.allergens, dish.name)
+        names = " and ".join(food.replace("_", " ") for food in foods)
+        return (f"{dish.name} has {names}, which you asked to leave out of this chat. "
+                f'Say "{names} is fine" to allow it again.')
     return f"{dish.name} does not match your {user.diet} diet."
 
 

@@ -13,7 +13,9 @@ SYNONYMS = {
     "sea food": ("shellfish", "fish"),
 }
 for canonical, aliases in {
-    "peanut": ["peanut", "groundnut", "ground nut", "peanut butter", "moongphali", "mungfali"],
+    "peanut": ["peanut", "groundnut", "ground nut", "peanut butter", "moongphali", "mungfali",
+               "moong phali", "mungphali", "moong fali", "singdana", "shengdana", "monkey nut",
+               "verkadalai", "arachis"],
     "tree_nut": ["tree nut", "cashew", "almond", "walnut", "pistachio", "hazelnut",
                  "kaju", "badam", "pista", "akhrot"],
     "dairy": ["milk", "lactose", "cheese", "paneer", "butter", "ghee", "cream", "curd",
@@ -77,6 +79,23 @@ def normalize_allergens(allergens: Iterable[str]) -> list[str]:
                 result.add(name)
             for phrase in matches:
                 result.update(SYNONYMS[phrase])
+    return sorted(result)
+
+
+def only_allergens(text: str) -> bool:
+    """True when nothing but known allergen names is left in the text."""
+    name = re.sub(r"[\s_-]+", " ", text.casefold()).strip()
+    return bool(name) and not _ALLERGY.sub("", name).strip()
+
+
+def avoided(foods: Iterable[str], dish_allergens: Iterable[str], dish_name: str) -> list[str]:
+    """Foods someone left out of one chat or search. Never used for a saved allergy."""
+    tags, name = set(dish_allergens), words(dish_name)
+    result = set()
+    for food in foods:
+        phrase = words(food)
+        if food in tags or any(phrase == name[i:i + len(phrase)] for i in range(len(name)) if phrase):
+            result.add(food)
     return sorted(result)
 
 

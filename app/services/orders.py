@@ -16,7 +16,7 @@ from app.guardrails import (
     is_over_budget,
     unknown_allergens,
 )
-from app.models import Confirmation, Order, OrderEvent, OrderItem, Restaurant, User
+from app.models import Confirmation, Dish, Order, OrderEvent, OrderItem, Restaurant, User
 from app.services import common
 from app.services.cart import CartSnapshot, empty_cart, read_cart
 
@@ -139,21 +139,34 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
     return _order_details(db, order, at)
 
 
-def _tracking(order: Order, at: datetime) -> dict:
-    """Only placement and cancellation are writes. Derive the other events on read."""
-    eta = order.prep_minutes + order.travel_minutes
-    speed = config.settings.sim_speed
-    milestones = [
+def _milestones(order: Order) -> list[tuple[str, int]]:
+    """The stages in minutes after placement, before SIM_SPEED is applied."""
+    return [
         ("PLACED", 0),
         ("ACCEPTED", 1),
         ("PREPARING", 2),
         ("OUT_FOR_DELIVERY", order.prep_minutes),
-        ("DELIVERED", eta),
+        ("DELIVERED", order.prep_minutes + order.travel_minutes),
     ]
+
+
+def seconds_to_next_stage(db: Session, user_id: int, order_id: str) -> float | None:
+    order = db.get(Order, (user_id, order_id))
+    if order is None or order.cancelled_at:
+        return None
+    passed = (common.now() - order.placed_at).total_seconds()
+    later = (minutes * 60 / config.settings.sim_speed - passed for _, minutes in _milestones(order))
+    return next((seconds for seconds in later if seconds > 0), None)
+
+
+def _tracking(order: Order, at: datetime) -> dict:
+    """Only placement and cancellation are writes. Derive the other events on read."""
+    eta = order.prep_minutes + order.travel_minutes
+    speed = config.settings.sim_speed
     history = []
     cutoff = order.cancelled_at or max(at, order.placed_at)
     elapsed_minutes = (cutoff - order.placed_at).total_seconds() * speed / 60
-    for status, minutes in milestones:
+    for status, minutes in _milestones(order):
         timestamp = order.placed_at + timedelta(minutes=minutes / speed)
         if timestamp <= cutoff:
             # Datetimes round to microseconds. A reached milestone also sets
@@ -230,3 +243,33 @@ def recent_orders(db: Session, user_id: int) -> list[dict]:
         {"order_id": order.id, "restaurant_name": name, "status": _tracking(order, at)["status"]}
         for order, name in latest
     ]
+
+
+def usual_dish(db: Session, user: User) -> dict | None:
+    """The dish this person orders most, latest first on a tie. Checked against today, not back then."""
+    lines = db.execute(
+        select(OrderItem.dish_id, OrderItem.quantity)
+        .join(Order, (Order.user_id == OrderItem.user_id) & (Order.id == OrderItem.order_id))
+        .where(Order.user_id == user.id, Order.cancelled_at.is_(None))
+        .order_by(Order.placed_at.desc()).limit(200)
+    ).all()
+    if not lines:
+        return None
+    times: dict[str, int] = {}
+    quantity: dict[str, int] = {}
+    for dish_id, amount in lines:
+        times[dish_id] = times.get(dish_id, 0) + 1
+        quantity.setdefault(dish_id, amount)
+    dish = db.get(Dish, max(times, key=times.get))
+    restaurant = db.get(Restaurant, dish.restaurant_id)
+    issue = common.serviceability(user, restaurant, common.now())
+    conflicts = common.unsafe_reasons(user, dish)
+    reason = common.MESSAGES[issue] if issue else None
+    if conflicts:
+        reason = common.refusal_message(user, dish, conflicts[0])
+    return {
+        "dish_id": dish.id, "name": dish.name, "restaurant_id": restaurant.id,
+        "restaurant_name": restaurant.name, "price": dish.price,
+        "quantity": quantity[dish.id], "times_ordered": times[dish.id],
+        "available": reason is None, "reason": reason,
+    }

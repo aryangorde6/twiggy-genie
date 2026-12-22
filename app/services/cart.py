@@ -27,9 +27,11 @@ def _profile(user: User) -> dict:
 
 
 def get_my_profile(db: Session, user_id: int) -> dict:
-    from app.services.orders import recent_orders
+    from app.services.orders import recent_orders, usual_dish
 
-    return {**_profile(common.load_user(db, user_id)), "recent_orders": recent_orders(db, user_id)}
+    user = common.load_user(db, user_id)
+    return {**_profile(user), "recent_orders": recent_orders(db, user_id),
+            "usual": usual_dish(db, user)}
 
 
 def add_allergy(db: Session, user_id: int, allergen: str) -> dict:

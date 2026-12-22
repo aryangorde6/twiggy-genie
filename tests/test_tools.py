@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy.orm import sessionmaker
 
 from app.geo import CITY_CENTRES
@@ -65,3 +66,11 @@ def test_internal_failure_is_traceable_without_private_data(caplog):
     assert "RuntimeError" in caplog.text and "search_restaurants" in caplog.text
     assert re.search(r"request_id=[0-9a-f]{32}", caplog.text)
     assert "private" not in caplog.text and "RuntimeError" not in str(result)
+
+
+def test_loose_booleans_and_ratings():
+    read = Search.model_validate({"veg_only": "True", "min_rating": "4", "include_closed": "false"})
+    assert (read.veg_only, read.min_rating, read.include_closed) == (True, 4.0, False)
+    for bad in ({"veg_only": "maybe"}, {"min_rating": "high"}):
+        with pytest.raises(ValueError):
+            Search.model_validate(bad)

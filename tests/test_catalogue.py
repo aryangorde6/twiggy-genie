@@ -155,3 +155,49 @@ def test_search_orders_in_everyday_language(db, make_user):
     assert partial["restaurants"] and "closest" in partial["note"].lower()
     missing = search_restaurants(db, uid, query="Spice House 7")
     assert not missing["restaurants"] and "Spice House 7" in missing["note"]
+
+
+def test_whole_sentences_become_filters(db, make_user):
+    uid = make_user(city="Mumbai", allergens=["peanut"]).id
+
+    def dishes(user, query, **filters):
+        found = search_restaurants(db, user, query=query, **filters)
+        return [d for r in found["restaurants"] for d in r["matching_dishes"]]
+
+    fast = dishes(uid, "something spicy under 300 that arrives in 30 minutes, no dairy, I am vegetarian")
+    assert fast
+    for dish in fast:
+        assert dish["price"] <= 300 and dish["eta_minutes"] <= 30 and dish["spice_level"] >= 3
+        assert dish["veg_type"] == "veg" and not {"dairy", "peanut"} & set(dish["allergens"])
+    for city in ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Pune"]:
+        jain = make_user(city=city, diet="jain").id
+        found = dishes(jain, "jain food, gluten free")
+        assert found and all(d["jain_friendly"] and "gluten" not in d["allergens"] for d in found)
+    assert dishes(uid, "a light jain lunch") and dishes(uid, "something nice")
+    assert not dishes(uid, "pizza")
+    delhi = make_user(city="Delhi").id
+    for sweet in ("sweet dish", "kuch meetha", "mithai", "a dessert"):
+        found = search_restaurants(db, delhi, query=sweet)["restaurants"]
+        assert found and all(r["cuisine"] == "Desserts" for r in found)
+    assert search_restaurants(db, uid, cuisine="any")["restaurants"]
+    assert all("Paneer" not in d["name"] for d in dishes(uid, "chinese without paneer"))
+
+
+def test_alternatives_stay_safe_in_price_and_close_in_kind(db, make_user):
+    chennai = make_user(city="Chennai", allergens=["egg"]).id
+    result = search_restaurants(db, chennai, query="egg fried rice")
+    assert not result["restaurants"] and result["excluded"]["ALLERGEN_CONFLICT"]
+    assert result["alternatives"][0]["cuisine"] == "Chinese"
+    for dish in result["alternatives"]:
+        assert dish["price"] <= 500 and dish["safe_for_you"] and "egg" not in dish["allergens"]
+    mumbai = make_user(city="Mumbai").id
+    cheap = search_restaurants(db, mumbai, query="chicken biryani under 150")
+    assert not cheap["restaurants"] and "₹184" in cheap["note"]
+    assert all(d["price"] <= 150 for d in cheap["alternatives"])
+    hyderabad = make_user(city="Hyderabad").id
+    none = search_restaurants(db, hyderabad, query="a dessert under 150")
+    assert none["alternatives"] == [] and "costs ₹" in none["note"]
+    found = search_restaurants(db, mumbai, query="biryani")
+    assert found["restaurants"] and found["alternatives"] == []
+    pune = make_user(city="Pune").id
+    assert "matched biryani" in search_restaurants(db, pune, query="paneer biryani")["note"]

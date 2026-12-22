@@ -1,10 +1,11 @@
 """Single tool contract for the HTTP transport and the ordering assistant."""
 
 import logging
+import re
 from collections.abc import Callable
-from uuid import uuid4
 from dataclasses import dataclass
 from typing import Literal, get_args
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator, model_validator
 from sqlalchemy.orm import sessionmaker
@@ -46,12 +47,17 @@ class Arguments(Model):
                         result[name] = int(value)
                     except ValueError:
                         pass
+            elif float in types and isinstance(value, str):
+                if re.fullmatch(r"\d{1,2}(?:\.\d+)?", value.strip()):
+                    result[name] = float(value)
+            elif bool in types and isinstance(value, str):
+                result[name] = {"true": True, "false": False}.get(value.strip().lower(), value)
         return result
 
 
 class Search(Arguments):
-    query: str | None = Field(None, description="Dish, cuisine or venue. City, diet and allergens are applied automatically.")
-    cuisine: str | None = Field(None, description="Biryani, Chinese, Desserts, Healthy, North Indian, Seafood, South Indian or Street Food.")
+    query: str | None = Field(None, description="Dish, cuisine or venue, or the user's own sentence. City, diet and allergens are applied automatically.")
+    cuisine: str | None = Field(None, description="Biryani, Chinese, Desserts, Healthy, North Indian, Seafood, South Indian or Street Food. Leave empty for any.")
     veg_only: bool = Field(False, description="Restrict to vegetarian dishes only.")
     max_dish_price: int | None = Field(None, description="Maximum unit price in Indian rupees.")
     min_rating: float | None = Field(None, description="Minimum restaurant rating out of 5.")
@@ -130,6 +136,13 @@ class Match(Restaurant):
     matching_dishes: list[Dish]
 
 
+class Alternative(Dish):
+    restaurant_id: str
+    restaurant_name: str
+    cuisine: str
+    distance_km: float
+
+
 class Excluded(Model):
     ALLERGEN_CONFLICT: int
     DIET_CONFLICT: int
@@ -139,6 +152,8 @@ class Excluded(Model):
 class Results(Model):
     restaurants: list[Match]
     excluded: Excluded
+    alternatives: list[Alternative] = Field(
+        description="Safe dishes inside the same limits, filled only when nothing matched.")
     note: str | None
 
 
@@ -223,8 +238,21 @@ class RecentOrder(Model):
     status: str
 
 
+class Usual(Model):
+    dish_id: str
+    name: str
+    restaurant_id: str
+    restaurant_name: str
+    price: int
+    quantity: int
+    times_ordered: int
+    available: bool
+    reason: str | None
+
+
 class Profile(Model):
     recent_orders: list[RecentOrder]
+    usual: Usual | None
     name: str | None
     city: str
     address_text: str
@@ -278,13 +306,14 @@ TOOLS = {
         Tool(orders.cancel_order, OrderRequest, Order, "Cancel a placed or accepted order."),
         Tool(cart.update_cart_item, Update, Cart, "Set the quantity of an item. Zero removes it."),
         Tool(cart.clear_cart, Model, Cart, "Remove all items from the cart."),
-        Tool(cart.get_my_profile, Model, Profile, "Read your delivery profile, budget and diet."),
+        Tool(cart.get_my_profile, Model, Profile, "Read your delivery profile, budget, diet, recent orders and usual dish."),
         Tool(cart.add_allergy, Allergy, Profile, "Add an allergy. Cannot remove existing allergies."),
     )
 }
 
 
-def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict) -> dict:
+def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict, *,
+              exclusions: frozenset[str] = frozenset()) -> dict:
     spec = TOOLS.get(name)
     if spec is None:
         return error("NOT_FOUND", "Unknown tool.")
@@ -306,6 +335,7 @@ def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict) 
         return error("INVALID_INPUT", f"{field}: expected {expected}.")
     try:
         with sessions.begin() as db:
+            db.info["exclusions"] = exclusions
             data = spec.service(db, user_id, **inputs.model_dump())
             model = Refusal if "error" in data else spec.output
             return model.model_validate(data).model_dump(mode="json")
