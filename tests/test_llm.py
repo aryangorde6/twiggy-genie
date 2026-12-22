@@ -9,6 +9,7 @@ from google.auth import exceptions as auth_exceptions
 from google import genai
 from google.genai import errors, types
 
+from app.agent import llm
 from app.agent.llm import Gemini, ModelUnavailable
 from app.config import Settings
 from tests.test_genie import data, run
@@ -127,3 +128,15 @@ def test_the_app_imports_only_what_production_installs():
             elif isinstance(node, ast.ImportFrom) and not node.level:
                 used.add(node.module.partition(".")[0])
     assert used - declared <= sys.stdlib_module_names
+
+
+def test_a_step_the_app_took_reaches_both_providers():
+    """The first search is not the model's own call, so there is no hidden reasoning to send back."""
+    step = {"role": "tool", "name": "search_restaurants", "arguments": {"query": "dosa"}, "result": {"note": None},
+            "signature": None, "call_id": llm.APP_STEP}
+    messages = [{"role": "user", "text": "dosa"}, step]
+    call, _ = llm._contents(messages)[-2:]
+    assert call.parts[0].thought_signature == b"skip_thought_signature_validator"
+    _, asked, answered = llm._turns(messages)
+    assert [list(part) for part in asked["content"]] == [["toolUse"]]
+    assert answered["content"][0]["toolResult"]["toolUseId"] == asked["content"][0]["toolUse"]["toolUseId"]

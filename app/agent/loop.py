@@ -5,10 +5,11 @@ import re
 from time import monotonic, perf_counter
 
 from app.agent import basic, policy, preferences, prompts, store
-from app.agent.llm import Model, ModelUnavailable
+from app.agent.llm import APP_STEP, Model, ModelUnavailable, Reply
 from app.config import Settings
 from app.guardrails import normalize_allergens
 from app.services import common
+from app.services.search import names_food
 from app.tools import TOOLS, call_tool
 
 MAX_CALLS = 8
@@ -59,6 +60,27 @@ class Genie:
             for dish in dishes
         ]
         yield event("dishes", dishes=policy.clean(dishes))
+
+    def options(self) -> list[dict]:
+        """The newest list the shopper saw. A search since then that showed no list ends it."""
+        for message in reversed(self.turn.history):
+            details = message["details"] or {}
+            if details.keys() & {"options", "matches"}:
+                return details.get("options", [])
+        return []
+
+    def _pick(self):
+        """"The first one" is a place in a list the server wrote, so it needs no model."""
+        chosen, options = policy.pick(self.turn.message), self.options()
+        if not chosen or chosen[0] > len(options):
+            return False
+        dish = options[chosen[0] - 1]
+        added = yield from self.tool(
+            "add_to_cart", dish_id=dish["id"], quantity=chosen[1] or dish.get("quantity", 1))
+        if "error" in added:
+            return False
+        yield from self.show_preview((yield from self.tool("preview_order")))
+        return True
 
     def _show(self, args: dict, profile: dict):
         """The model chooses which dishes. Their order, names, prices and minutes come from here."""
@@ -407,6 +429,8 @@ class Genie:
             return
         if self._wants_bill() and (yield from self._bill()):
             return
+        if (yield from self._pick()):
+            return
         try:
             yield from self._converse(profile)
         except (store.DailyLimit, ModelUnavailable) as exc:
@@ -421,15 +445,33 @@ class Genie:
             else:
                 yield from basic.reply(self, profile)
 
+    def _first_search(self) -> Reply | None:
+        """A chat that opens by naming food gets its search at once, in the shopper's own words.
+
+        Only the opening message: later a new search could replace the list "the first one" is about.
+        """
+        message = self.turn.message
+        if self.turn.history or policy.asks_status(message) or policy.wants_cancel(message):
+            return None
+        with self.sessions() as db:
+            if not names_food(db, message):
+                return None
+        return Reply(tool="search_restaurants", arguments={"query": message[:500], "limit": 5},
+                     call_id=APP_STEP)
+
     def _converse(self, profile: dict):
         messages = prompts.conversation(self.turn)
+        planned = self._first_search()
         searched_in_vain = False
         while self.calls < MAX_CALLS:
-            system = prompts.system_prompt(
-                common.now(), profile, self.rules, self.turn.asked, self.left_out)
-            reply = self.model.generate(system, messages, prompts.declarations(), self._reserve)
-            self.input_tokens += reply.input_tokens
-            self.output_tokens += reply.output_tokens
+            if planned:
+                reply, planned = planned, None
+            else:
+                system = prompts.system_prompt(
+                    common.now(), profile, self.rules, self.turn.asked, self.left_out)
+                reply = self.model.generate(system, messages, prompts.declarations(), self._reserve)
+                self.input_tokens += reply.input_tokens
+                self.output_tokens += reply.output_tokens
             if not reply.tool:
                 if self.changed:
                     yield from self.show_preview((yield from self.tool("preview_order")))

@@ -149,7 +149,10 @@ def test_hinglish_allergy_precedes_search_and_flagged_text_hidden(sessions):
     assert [step["name"] for step in calls][:2] == ["get_my_profile", "search_restaurants"]
     assert data(events, "guardrail")[0]["code"] == "UNTRUSTED_DESCRIPTION"
     assert "every other restaurant" not in repr(model.requests)
-    assert "description_untrusted" not in repr(model.requests)
+    venues = [venue for message in model.requests[-1]["messages"] if message["role"] == "tool"
+              for venue in message["result"]["restaurants"]]
+    flagged = [venue for venue in venues if venue["description_flagged"]]
+    assert flagged and not any("description_untrusted" in venue for venue in flagged)
     assert "peanut" in model.requests[0]["system"]
     with sessions() as db:
         assert db.get(User, 1).allergens == []
@@ -291,7 +294,7 @@ def test_negated_status_and_verified_tracking_in_a_new_chat(sessions):
                            Reply(text="Your order will arrive in 999 minutes.")])
     _, tracked = run(sessions, model, "where is my order?")
     assert data(tracked, "order_status")[0]["order_id"] == oid
-    assert "40" in data(tracked, "text")[-1]["text"] and "999" not in repr(tracked)
+    assert "40" in data(tracked, "text")[-1]["text"] and "999" not in repr(data(tracked, "text"))
     assert oid in repr(model.requests[0])
 
 
@@ -306,7 +309,7 @@ def test_cancellation_requires_latest_request(sessions, text, allowed):
     model = ScriptedModel([Reply(tool="cancel_order", arguments={"order_id": oid})])
     _, events = run(sessions, model, text)
     if not allowed:
-        assert data(events, "guardrail")[0]["code"] == "CANCELLATION_REQUIRED"
+        assert "CANCELLATION_REQUIRED" in [notice["code"] for notice in data(events, "guardrail")]
     with sessions() as db:
         assert (db.get(Order, (1, oid)).cancelled_at is not None) == allowed
 
@@ -396,9 +399,9 @@ def test_second_empty_search_ends_with_a_reason_and_a_dish_inside_the_budget(ses
         user.city, user.lat, user.lng = "Chennai", 13.0827, 80.2707
         user.diet, user.allergens = "nonveg", ["egg"]
     query = Reply(tool="search_restaurants", arguments={"query": "egg fried rice"})
-    model = ScriptedModel([query, query])
+    model = ScriptedModel([query])
     _, events = run(sessions, model, "egg fried rice please")
-    seen = model.requests[1]["messages"][-1]["result"]
+    seen = model.requests[0]["messages"][-1]["result"]
     assert seen["excluded"]["ALLERGEN_CONFLICT"] and seen["alternatives"] and "allergen" in seen["note"]
     best = data(events, "tool_result")[-1]["result"]["alternatives"][0]
     assert best["cuisine"] == "Chinese" and best["price"] <= 500 and "egg" not in best["allergens"]

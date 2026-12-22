@@ -276,6 +276,16 @@ def search_restaurants(
             "alternatives": alternatives, "note": note}
 
 
+def names_food(db: Session, message: str) -> bool:
+    """The sentence has a dish, a cuisine, a diet or a limit that a search can use as it is."""
+    read = _read(message)
+    if read.modifiers or read.max_price or read.max_eta:
+        return True
+    known = food_words(db) | {word for name in db.scalars(select(Restaurant.cuisine).distinct())
+                              for word in words(name)}
+    return bool(_correct(read.terms, known) & known or _VENUE_NUMBER.search(message))
+
+
 def undecided(message: str) -> bool:
     """Nothing in the sentence says what to eat, such as "something nice"."""
     read = _read(message)

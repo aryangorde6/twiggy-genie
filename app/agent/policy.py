@@ -48,6 +48,34 @@ def wants_bill(text: str) -> bool:
     return bool(_ASKS_BILL.fullmatch(" ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())))
 
 
+_PLACES = {"first": 1, "1st": 1, "pehla": 1, "pehle": 1, "1": 1, "second": 2, "2nd": 2, "dusra": 2,
+           "doosra": 2, "2": 2, "third": 3, "3rd": 3, "teesra": 3, "3": 3}
+_AMOUNTS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ek": 1, "do": 2, "teen": 3}
+_PICK = re.compile(
+    r"(?:(?:please|ok|okay|yes|haan|great|cool|i ll|i will|i want|i d like|let s|can i|can you|could you) )*"
+    r"(?:(?:add|order|get|take|have|pick|choose|go with|give me) )?"
+    r"(?:(?P<amount>\d{1,2}|" + "|".join(_AMOUNTS) + r") (?:of|x) )?(?:the )?"
+    r"(?P<place>[1-3]|(?:option|number|no|dish) [1-3]|(?:first|second|third|1st|2nd|3rd|pehl[ae]|d[ou]{1,2}sra|teesra)"
+    r"(?: (?:one|option|dish|wal[ae]|waal[ae]))?)"
+    r"(?: to (?:my |the )?cart)?(?: (?:please|pls|ji|bhai|yaar|dedo|de do|add kar ?do|kar ?do|chahiye))*"
+    r"(?: and (?:show|give)(?: me)? (?:my |the )?(?:preview|bill|total)| and check ?out)?"
+)
+
+
+def pick(text: str) -> tuple[int, int | None] | None:
+    """The place in the list and the amount, when the whole message only picks from the list.
+
+    "Add 2" is not a pick. It can mean the second dish or two of something.
+    """
+    said = " ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())
+    match = _PICK.fullmatch(said)
+    if not match or re.search(r"\b(?:add|order|get|take|have|give me) [1-3]$", said):
+        return None
+    amount = match["amount"]
+    place = next(_PLACES[word] for word in match["place"].split() if word in _PLACES)
+    return place, (int(amount) if amount.isdigit() else _AMOUNTS[amount]) if amount else None
+
+
 _ASKS_YES = re.compile(
     r"\b(?:say|reply|type|send|answer|bol\w*|likh\w*)\b.{0,12}\b(?:yes|haa?n)\b|"
     r"\b(?:yes|haa?n)\b.{0,8}\b(?:bol\w*|likh\w*|to (?:confirm|order|place))\b"

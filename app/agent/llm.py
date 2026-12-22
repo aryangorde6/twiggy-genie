@@ -23,6 +23,10 @@ class Reply:
     call_id: str | None = None
 
 
+# The call id of a tool step the app took by itself, before asking the model.
+APP_STEP = "app-step"
+
+
 class Model(Protocol):
     def generate(self, system: str, messages: list[dict], tools: list[dict],
                  reserve: Callable[[], None]) -> Reply: ...
@@ -125,7 +129,7 @@ class Bedrock(Provider):
     def request(self, system, messages, tools):
         body = {
             "modelId": self.settings.bedrock_model, "system": [{"text": system}],
-            "messages": _turns(messages), "inferenceConfig": {"maxTokens": 4096},
+            "messages": _turns(messages), "inferenceConfig": {"maxTokens": 8192},
         }
         if tools:
             body["toolConfig"] = {"tools": [{"toolSpec": {
@@ -254,7 +258,9 @@ def _contents(messages):
             name = message["name"]
             call_id = message.get("call_id")
             call = types.FunctionCall(name=name, args=message["arguments"], id=call_id)
-            part = types.Part(function_call=call, thought_signature=message.get("signature"))
+            # Gemini expects a signature on every step it is told it took. This value says it has none.
+            unsigned = b"skip_thought_signature_validator" if call_id == APP_STEP else None
+            part = types.Part(function_call=call, thought_signature=message.get("signature") or unsigned)
             contents.append(types.Content(role="model", parts=[part]))
             result = types.Part.from_function_response(
                 name=name, id=call_id, response=message["result"],

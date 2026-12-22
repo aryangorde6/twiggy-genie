@@ -64,9 +64,7 @@ def reply(genie, profile: dict):
         yield from genie.say(result["error"]["message"] if "error" in result
                              else policy.status_sentence(result, hindi))
         return
-    options = next((m["details"]["options"] for m in reversed(genie.turn.history)
-                    if m["details"].get("options")), [])
-    if picked := _picked(message, options):
+    if picked := _picked(message, genie.options()):
         dish, amount = picked
         added = yield from genie.tool("add_to_cart", dish_id=dish["id"], quantity=amount)
         if "error" in added:
