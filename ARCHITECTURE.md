@@ -101,7 +101,7 @@ Genie works down this list. Only the last line involves the model.
 6. **A plain pick** ("add the first one", "2", "pehla wala") comes from the list the server wrote, so the server adds that dish and shows the bill. "Add 2" could mean two of something, so that one is left to the model.
 7. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
 
-**The first search doesn't wait for the model.** When a chat opens by naming food, a diet or a limit, the server searches with the shopper's own words and hands the model the results. Every model step takes three to five seconds, so on 20 of the sample requests this and the plain pick cut the usual first answer from 9.5 to 4.7 seconds. The model also stopped narrowing its first search so far that it missed dishes that fit.
+**The first search doesn't wait for the model.** When a chat opens by naming food, a diet or a limit, the server searches with the shopper's own words and hands the model the results. Every model step takes two to five seconds. Over the 40 sample requests the usual first answer went from 6.9 to 4.2 seconds, and a plain pick from about 5 seconds to none. The model also stopped narrowing its first search so far that it missed dishes that fit.
 
 **When it recommends dishes, the model only picks their ids.** Its chat-only `show_dishes` step takes up to three, and the server writes the numbered list with names, prices and minutes from its own data. That list is what gets remembered, so "the first one" means the same dish to the shopper, the page and the model. Ids the server didn't just find are refused.
 
