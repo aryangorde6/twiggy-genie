@@ -36,6 +36,16 @@ def test_order_from_search_to_yes_without_the_model(sessions):
     assert data(cancelled, "order_status")[0]["status"] == "CANCELLED"
 
 
+def test_emptying_the_cart_needs_a_plain_request(sessions):
+    cid, _ = run(sessions, Down(), "something spicy under 300")
+    run(sessions, Down(), "add 1", cid)
+    for message in ("don't empty my cart", "is my cart empty?"):
+        _, events = run(sessions, Down(), message, cid)
+        assert not [c for c in data(events, "tool_call") if c["name"] == "clear_cart"]
+    _, events = run(sessions, Down(), "empty my cart", cid)
+    assert data(events, "cart")[-1]["items"] == [] and not data(events, "preview")
+
+
 def test_vague_request_gets_one_question_then_suggestions(sessions):
     cid, first = run(sessions, Down(), "something nice")
     assert data(first, "text")[0]["text"].endswith("?")

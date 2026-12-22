@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.agent import policy
 from app.agent.preferences import exclusions, fine_again
 from app.auth import allow_request
 from app.guardrails import IST, KNOWN_ALLERGENS, words
@@ -100,7 +101,7 @@ def finish_turn(sessions: sessionmaker, turn: Turn, text: str, details: dict,
             return
         if not text.strip():
             order = details.get("order_status")
-            text = (f"Order status is {order['status']}." if order else
+            text = (policy.status_sentence(order, policy.hinglish(turn.message)) if order else
                     "The reply was interrupted. Check your cart before continuing.")
         chat.active_turn = chat.lease_until = None
         chat.asked = asked
