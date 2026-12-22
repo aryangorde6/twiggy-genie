@@ -1,6 +1,8 @@
 """Single tool contract for the HTTP transport and the ordering assistant."""
 
+import logging
 from collections.abc import Callable
+from uuid import uuid4
 from dataclasses import dataclass
 from typing import Literal, get_args
 
@@ -300,6 +302,9 @@ def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict) 
             data = spec.service(db, user_id, **inputs.model_dump())
             model = Refusal if "error" in data else spec.output
             return model.model_validate(data).model_dump(mode="json")
-    except Exception:
-        # Validation or storage failures must roll back and never leak inputs.
-        return error("INTERNAL_ERROR", "Unable to complete the request.")
+    except Exception as exc:
+        request_id = uuid4().hex
+        logging.getLogger(__name__).error(
+            "Tool failed type=%s tool=%s request_id=%s", type(exc).__name__, name, request_id,
+        )
+        return error("INTERNAL_ERROR", f"Unable to complete the request. Reference {request_id}.")
