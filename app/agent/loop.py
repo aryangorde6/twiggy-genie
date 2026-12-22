@@ -102,6 +102,14 @@ class Genie:
             yield event("guardrail", code="SECOND_CONFIRMATION_REQUIRED", message=reason)
         else:
             yield event("cart", **data["cart"])
+            if self.hindi:
+                items = ", ".join(f"{i['quantity']} × {i['name']}" for i in data["cart"]["items"])
+                data["message_for_user"] = (
+                    f"{items} ka total ₹{data['total']} hai. {data['deliver_to']} par delivery "
+                    f"lagbhag {data['eta_minutes']} minute mein hogi."
+                )
+                if data["cart"]["warnings"]:
+                    data["message_for_user"] += " Dhyaan dein — " + ", ".join(data["cart"]["warnings"])
         yield event("preview", **data)
         message = data["message_for_user"]
         if not second:
@@ -177,7 +185,7 @@ class Genie:
             yield from self.say("Cart ab khaali hai." if self.hindi else "Your cart is now empty.")
         return True
 
-    def _alternative(self, reason: str, filters: dict):
+    def _alternative(self, reason: str, filters: dict, meal: str | None = None):
         # Relax the requested cuisine, never profile safety or explicit numeric limits.
         keep = {key: filters[key] for key in (
             "veg_only", "max_dish_price", "max_eta_minutes", "min_spice", "max_spice",
@@ -185,7 +193,15 @@ class Genie:
         if self.calls >= MAX_CALLS:
             yield from self.say(reason)
             return
-        result = yield from self._tool("search_restaurants", **keep, limit=20)
+        preferred = {
+            "breakfast": "dosa", "lunch": "rice", "evening snack": "chaat",
+            "dinner": "dal", "late-night snack": "soup",
+        }
+        result = yield from self._tool(
+            "search_restaurants", **keep, query=preferred.get(meal), limit=20,
+        )
+        if meal and not result.get("restaurants") and self.calls < MAX_CALLS:
+            result = yield from self._tool("search_restaurants", **keep, limit=20)
         available = result.get("restaurants", [])
         if not available:
             yield from self.say(reason + " " + ("Koi safe option nahi mila." if self.hindi else
@@ -246,7 +262,7 @@ class Genie:
                     if self.turn.asked:
                         meal = prompts.meal_at(now)
                         reason = f"{meal.capitalize()} ke liye" if self.hindi else f"For {meal} in India."
-                        yield from self._alternative(reason, {"max_dish_price": profile["budget"]})
+                        yield from self._alternative(reason, {"max_dish_price": profile["budget"]}, meal)
                         return
                     self.asked = True
                     text = text.split("?", 1)[0] + "?"

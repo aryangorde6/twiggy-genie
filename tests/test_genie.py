@@ -221,3 +221,25 @@ def test_decision_time_uses_indian_clock():
     from datetime import UTC, datetime
     assert prompts.meal_at(datetime(2026, 12, 22, 2, tzinfo=UTC)) == "breakfast"
     assert prompts.meal_at(datetime(2026, 12, 22, 15, tzinfo=UTC)) == "dinner"
+
+
+def test_morning_fallback_prefers_a_breakfast_dish(sessions, monkeypatch):
+    from datetime import UTC, datetime
+    from app.services import common
+
+    monkeypatch.setattr(common, "now", lambda: datetime(2026, 12, 22, 2, 30, tzinfo=UTC))
+    model = ScriptedModel([Reply(text="What do you prefer?"), Reply(text="What cuisine?")])
+    cid, _ = run(sessions, model, "I have no idea what to eat")
+    _, answer = run(sessions, model, "Anything", cid)
+    assert "breakfast" in data(answer, "text")[0]["text"].casefold()
+    assert any("dosa" in t["arguments"].get("query", "") for t in data(answer, "tool_call"))
+
+
+def test_hinglish_cart_preview_keeps_the_exact_total_and_address(sessions):
+    model = ScriptedModel([
+        Reply(tool="add_to_cart", arguments={"dish_id": "D0001"}), Reply(tool="preview_order"),
+    ])
+    _, answer = run(sessions, model, "mujhe ek dosa chahiye")
+    text = data(answer, "text")[0]["text"]
+    assert all(piece in text for piece in ["₹343", "Centre", "40 minute", "haan"])
+    assert "ka total" in text
