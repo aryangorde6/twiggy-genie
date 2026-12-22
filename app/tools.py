@@ -2,9 +2,9 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator, model_validator
 from sqlalchemy.orm import sessionmaker
 
 from app.services import cart, menu, orders, search
@@ -21,7 +21,33 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-class Search(Model):
+class Arguments(Model):
+    @model_validator(mode="before")
+    @classmethod
+    def normalize(cls, data):
+        if not isinstance(data, dict):
+            return data
+        result = dict(data)
+        for name, value in data.items():
+            field = cls.model_fields.get(name)
+            if field is None:
+                continue  # Leave unknown keys for extra="forbid", even when null.
+            if value is None and not field.is_required():
+                result.pop(name)
+                continue
+            types = get_args(field.annotation) or (field.annotation,)
+            if int in types:
+                if type(value) is float and value.is_integer():
+                    result[name] = int(value)
+                elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
+                    try:
+                        result[name] = int(value)
+                    except ValueError:
+                        pass
+        return result
+
+
+class Search(Arguments):
     query: str | None = None
     cuisine: str | None = None
     veg_only: bool = False
@@ -39,29 +65,29 @@ class Search(Model):
         return max(1, min(value, 20))
 
 
-class MenuRequest(Model):
+class MenuRequest(Arguments):
     restaurant_id: str
 
 
-class Add(Model):
+class Add(Arguments):
     dish_id: str
     quantity: int = Field(1, ge=1, le=20)
 
 
-class Update(Model):
+class Update(Arguments):
     dish_id: str
     quantity: int = Field(ge=0, le=20)
 
 
-class Place(Model):
+class Place(Arguments):
     confirmation_id: str
 
 
-class OrderRequest(Model):
+class OrderRequest(Arguments):
     order_id: str
 
 
-class Allergy(Model):
+class Allergy(Arguments):
     allergen: str = Field(min_length=1, max_length=40)
 
 
@@ -246,7 +272,14 @@ def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict) 
             return error("QUANTITY_LIMIT")
         if "confirmation_id" in fields:
             return error("CONFIRMATION_REQUIRED")
-        return error("INVALID_INPUT", "Check the tool arguments.")
+        issue = exc.errors(include_input=False)[0]
+        field = str(issue["loc"][0]) if issue["loc"] else "arguments"
+        expected = issue["msg"]
+        if issue["type"] == "extra_forbidden":
+            expected = "only " + (", ".join(spec.inputs.model_fields) or "an empty object")
+        elif issue["type"] == "missing":
+            expected = "a required value"
+        return error("INVALID_INPUT", f"{field}: expected {expected}.")
     try:
         with sessions.begin() as db:
             data = spec.service(db, user_id, **inputs.model_dump())

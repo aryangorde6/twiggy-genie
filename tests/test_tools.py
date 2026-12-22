@@ -37,3 +37,17 @@ def test_transactions_and_protected_arguments(catalogue):
         assert call("get_my_profile")["address_text"] == "Home"
         assert call("remove_allergy")["error"]["code"] == "NOT_FOUND"
         outer.rollback()
+
+
+def test_assistant_numbers_nulls_and_specific_errors():
+    from app.tools import Add, Update
+
+    for value in (300, 300.0, "300"):
+        args = Search(max_dish_price=value, limit=None, veg_only=None, query=None)
+        assert args.max_dish_price == 300 and args.limit == 10 and not args.veg_only
+    assert Add(dish_id="D0001", quantity=None).quantity == 1
+    assert Update(dish_id="D0001", quantity="2").quantity == 2
+    for arg, value in [("max_dish_price", 2.5), ("limit", True), ("price", None), ("cuisine", 13)]:
+        failure = call_tool(None, 1, "search_restaurants", {arg: value})["error"]
+        assert failure["code"] == "INVALID_INPUT"
+        assert arg in failure["message"] and "expected" in failure["message"].lower()
