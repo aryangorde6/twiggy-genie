@@ -69,8 +69,16 @@
         <form id="composer" class="composer">
           <label class="visually-hidden" for="message">Message Genie</label>
           <textarea id="message" rows="1" maxlength="1000" placeholder="What do you feel like eating?" enterkeyhint="send"></textarea>
+          <button type="button" id="mic" class="mic" aria-label="Speak to Genie" aria-pressed="false" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></svg>
+          </button>
           <button class="primary">Send</button>
         </form>
+        <p id="voicenote" class="voicenote" role="status" hidden></p>
+        <div id="voice" class="voice" hidden>
+          <label>I speak <select id="tongue"><option value="en-IN">English or Hinglish</option><option value="hi-IN" lang="hi">हिन्दी</option></select></label>
+          <label><input type="checkbox" id="answers" checked> Answer aloud</label>
+        </div>
         <p class="quiet"><button type="button" id="newchat" class="link">New chat</button> starts over. Your cart and allergies stay.</p>
       </div>
     </section>

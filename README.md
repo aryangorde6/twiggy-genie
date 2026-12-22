@@ -170,9 +170,10 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | G1 | Streaming replies with a readable tool trace | Built | `/` |
 | G2 | Memory of past orders ("my usual") | Built | `/`, `app/services/orders.py` |
 | G3 | Live order tracking in the chat | Built | `/`, `app/api/commerce.py` |
-| Bonus | Hinglish | Built for searching, allergies, edits and yes | `app/services/phrases.py` |
+| Bonus | Hinglish and Hindi | Built for searching, allergies, prices, picks and yes, in Latin or Hindi script | `app/hindi.py`, `app/services/phrases.py` |
+| Bonus | Voice, in and out | Built with the browser's own speech tools, in English, Hinglish and Hindi. Firefox can't listen, so the button is hidden there | `app/web/js/voice.js`, `app/web/js/aloud.js` |
 | Bonus | Suggestions by time of day | Built | `app/agent/loop.py` |
-| Bonus | Voice, group orders | Not built | |
+| Bonus | Group orders | Not built | |
 
 ## Evals
 
@@ -198,6 +199,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Commerce core, sign-in, MCP server, agent loop | A second assistant reviewed each stage against a running server, using requests like the hidden tests'. It found 26 gaps in three rounds. Each was fixed |
 | Commerce routes, order tracking, basic mode, eval runner | Tests, attack scripts, a full run on Postgres and a run of the real Docker image |
 | Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
+| Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
 
 **Where the AI was wrong, and what caught it**
 
@@ -207,6 +209,8 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - The first run with a real model put the wrong dish in the cart when the shopper said "the first one": 3 of 21 times it was not the dish Genie had listed first. Reading all 40 conversations found it. The server now writes the list and remembers its order, and the next run got 19 of 19 right.
 - After a question such as "is this spicy?", Genie asked for a yes with no bill on the screen: 7 of 30 times with the real model. Ordering on the live link at phone size found it. The server now shows the bill whenever Genie asks for a yes, and the same 30 requests gave 0.
 - At night Genie turned people away ("they shut at 11 pm") while the server would have taken the order. Search results listed opening hours that nothing enforced, and the model believed them. Timing the replies just after midnight found it. `is_open` now says exactly whether an order would be accepted.
+- "Mungfali ke bina biryani" (biryani without peanuts) was read backwards: it searched for peanuts and left out biryani. In Hindi script no allergy was understood at all. Trying Hindi sentences before building voice found both. The two scripts now share one set of rules and one set of tests.
+- Genie's spoken bill ended in "Say yes to confirm", next to a microphone that turns a yes into an order. A test of every voice branch found it. The spoken question no longer contains a yes, and a test checks every part of it against the server's own rule.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

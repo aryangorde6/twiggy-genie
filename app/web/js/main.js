@@ -4,6 +4,7 @@ import { openChat } from "./chat.js";
 import { renderOrders, stopFollowingAll } from "./orders.js";
 import { renderProfile } from "./profile.js";
 import { state, update } from "./state.js";
+import { hush } from "./voice.js";
 import { setUpWelcome } from "./welcome.js";
 
 const byId = (id) => document.getElementById(id);
@@ -45,6 +46,7 @@ function signedIn(profile) {
 }
 
 function signedOut() {
+  hush();
   stopFollowingAll();
   sessionStorage.clear();
   update({ profile: null, cart: null });

@@ -5,11 +5,15 @@ import { h, icon, rupees } from "./dom.js";
 import { orderCard } from "./orders.js";
 import { state, update } from "./state.js";
 import { createTrace } from "./trace.js";
+import { aloud } from "./aloud.js";
+import { hush, say, setUpVoice } from "./voice.js";
 
 const messages = document.getElementById("messages");
 const composer = document.getElementById("composer");
 const box = document.getElementById("message");
-const sendButton = composer.querySelector("button");
+const mic = document.getElementById("mic");
+const tongue = document.getElementById("tongue");
+const sendButton = composer.querySelector(".primary");
 // Guardrail codes that a refused tool call already shows on its own line.
 const EXPLAINED = new Set(["UNTRUSTED_DESCRIPTION", "UNVERIFIED_STATUS", "TOOL_LIMIT"]);
 let busy = false;
@@ -39,6 +43,7 @@ function startTurn() {
   let found = null;
   let shown = [];
   let offer = null;
+  let order = null;
   let basic = false;
 
   const handlers = {
@@ -61,9 +66,9 @@ function startTurn() {
       offer = preview;
       extras.append(bill(preview));
     },
-    order_status(order) {
+    order_status(latest) {
+      order = latest;
       extras.append(orderCard(order));
-      if (!reply.textContent) reply.textContent = "Your order is in. I’ll keep this card up to date.";
     },
     text({ text }) {
       // The bill under the reply already says this part, line by line.
@@ -89,8 +94,10 @@ function startTurn() {
       handlers[event]?.(data);
       if (follow) toBottom();
     },
-    finish() {
+    finish(tellAloud) {
       trace.stop();
+      if (tellAloud) say(aloud(tongue.value, { reply: reply.textContent.split("\n1. ")[0], dishes: shown, bill: offer, order }));
+      if (order && !reply.textContent) reply.textContent = "Your order is in. I’ll keep this card up to date.";
       const cards = (found || shown.length) && dishCards(found, shown);
       if (!cards) return;
       const follow = nearBottom();
@@ -109,9 +116,10 @@ function settleOffers() {
   for (const card of messages.querySelectorAll(".bill")) card.dispatchEvent(new Event("settle"));
 }
 
-export async function send(text) {
+export async function send(text, { spoken = false } = {}) {
   if (busy || !text.trim()) return;
-  busy = sendButton.disabled = true;
+  hush();
+  busy = sendButton.disabled = mic.disabled = true;
   messages.querySelector(".opening")?.remove();
   settleOffers();
   add(userSaid(text));
@@ -130,8 +138,8 @@ export async function send(text) {
       turn.fail("The connection dropped. Reload the page to see how this ended.");
     }
   } finally {
-    turn.finish();
-    busy = sendButton.disabled = false;
+    turn.finish(spoken);
+    busy = sendButton.disabled = mic.disabled = false;
   }
 }
 
@@ -160,6 +168,7 @@ function opening() {
 }
 
 export async function openChat() {
+  hush();
   messages.replaceChildren();
   if (chatId()) {
     try {
@@ -182,6 +191,10 @@ export async function openChat() {
   messages.append(opening());
 }
 
+setUpVoice((words) => {
+  box.value = "";
+  send(words, { spoken: true });
+}, () => messages.querySelector(".bill .actions"));
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
   if (busy) return;

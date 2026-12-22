@@ -131,6 +131,8 @@ On top of that, lines that look like instructions are taken out of the descripti
 
 **What the model says is checked too.** If a reply claims that an order was placed, Genie drops it and answers from the database.
 
+**A spoken yes** goes through the same check as a typed one. Three things come before it. The microphone opens only when it is pressed, and never while Genie is talking. Genie reads the bill from the server's figures, in words that contain no yes. With a bill on the screen, spoken words wait 2.5 seconds beside a Stop button before they are sent.
+
 The "Try to break it" page (`/break/`) runs 22 attacks on these rules from the visitor's own browser. `tests/test_traps.py` runs the same list, and also takes guardrails away to make sure the attacks notice.
 
 ## Data model
@@ -213,7 +215,9 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | One small server, not a serverless platform | Always awake, so no slow first visit. A fixed price | One machine to keep updated, and a restart means about a minute without service |
 | One service for the API, `/mcp` and the page | One link, one deploy, one set of rules | The parts can't be scaled separately |
 | A hand-written agent loop, not a framework | Every step is in one file that can be read and explained | Things a framework includes, such as retries and streaming, had to be written |
-| Code decides yes, edits and status messages. The model handles the rest | The risky moments behave the same every time and can be tested without a model | Those code paths know English and Hinglish patterns only |
+| Code decides yes, edits and status messages. The model handles the rest | The risky moments behave the same every time and can be tested without a model | Those code paths know English, Hinglish and Hindi only |
+| Hindi script is spelled out in Latin letters before any rule reads it (`app/hindi.py`) | One set of rules for "mungfali nahi" and "मूंगफली नहीं", so they can't disagree. The model still sees the original | A word table to keep. Words outside it are spelled by sound, which can miss |
+| Voice uses the browser's own speech tools | No sound reaches the server, no extra service or cost | Quality depends on the browser, and Firefox can't listen. In Chrome the sound goes to Google |
 | A strict yes ("ok" isn't one) | No order by accident | Some people have to confirm twice |
 | A second yes over budget, not only above ₹2,000 | Budget traps fail even for an outside assistant that never read the budget | One more step for people who overspend on purpose |
 | The order stage is computed from the clock | No worker to run or restart, and it survives the server sleeping | It is a simulation. A real kitchen would send events |
@@ -224,6 +228,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 
 ## Known limits
 
+- **Voice has been checked in Chrome only.** Safari should work with the same code, but nobody has tried it there yet.
 - **Distance is measured from the city centre.** The address is a line of text and isn't turned into coordinates.
 - **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
 - **Accounts are basic.** There is no email check, password reset or second factor.
@@ -240,6 +245,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/guardrails.py` | Diet, allergy, money, opening and hidden-instruction rules |
 | `app/services/orders.py` | Preview, confirmation, placing, tracking and cancelling |
 | `app/services/search.py`, `app/services/phrases.py` | Search, and reading a whole sentence such as "no nuts, under 300" |
+| `app/hindi.py` | Hindi script to the Latin spellings the rules know |
 | `app/agent/loop.py` | Genie's loop |
 | `app/agent/policy.py` | What counts as a yes, and what a reply may claim |
 | `app/agent/basic.py` | Genie without the model |
