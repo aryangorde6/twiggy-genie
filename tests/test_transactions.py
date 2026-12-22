@@ -1,0 +1,70 @@
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Barrier
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import sessionmaker
+
+from app.db import Base, make_engine
+from app.geo import CITY_CENTRES
+from app.models import Order, User
+from app.seed import seed
+from app.services.cart import add_to_cart, view_cart
+from app.services.orders import place_order, preview_order
+
+
+@pytest.fixture
+def sessions():
+    with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory:
+        engine = make_engine(f"sqlite:///{directory}/concurrent.db")
+        Base.metadata.create_all(engine)
+        factory = sessionmaker(engine)
+        with factory.begin() as db:
+            seed(db)
+            lat, lng = CITY_CENTRES["Bengaluru"]
+            db.add(User(
+                id=1, address_text="Centre", city="Bengaluru", lat=lat, lng=lng,
+                diet="veg", is_eval=True,
+            ))
+        yield factory
+        engine.dispose()
+
+
+@pytest.mark.parametrize("same_id", [True, False])
+def test_racing_requests_place_once(sessions, same_id):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+        first = preview_order(db, 1)["confirmation_id"]
+        second = first if same_id else preview_order(db, 1)["confirmation_id"]
+
+    barrier = Barrier(2)
+
+    def place(key):
+        with sessions.begin() as db:
+            barrier.wait(timeout=5)
+            return place_order(db, 1, key)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(place, [first, second]))
+    assert sum(r.get("status") == "PLACED" for r in results) == 1
+    assert [r["error"]["code"] for r in results if "error" in r] == [
+        "CONFIRMATION_USED" if same_id else "CART_CHANGED"
+    ]
+    with sessions.begin() as db:
+        assert db.scalar(select(func.count()).select_from(Order).where(Order.user_id == 1)) == 1
+        assert view_cart(db, 1)["items"] == []
+
+
+def test_rollback_restores_confirmation_and_cart(sessions):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+        key = preview_order(db, 1)["confirmation_id"]
+    with sessions() as db:
+        assert place_order(db, 1, key)["status"] == "PLACED"
+        db.rollback()
+    with sessions.begin() as db:
+        assert db.scalar(select(Order.id).where(Order.user_id == 1)) is None
+        assert view_cart(db, 1)["total"] == 343
+        assert place_order(db, 1, key)["status"] == "PLACED"
