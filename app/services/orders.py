@@ -141,15 +141,18 @@ def _tracking(order: Order, at: datetime) -> dict:
         ("DELIVERED", 2 + eta),
     ]
     history = []
-    cutoff = order.cancelled_at or at
+    cutoff = order.cancelled_at or max(at, order.placed_at)
+    elapsed_minutes = (cutoff - order.placed_at).total_seconds() * speed / 60
     for status, minutes in milestones:
         timestamp = order.placed_at + timedelta(minutes=minutes / speed)
         if timestamp <= cutoff:
+            # Datetimes round to microseconds. A reached milestone also sets
+            # the minimum elapsed time for the countdown at fractional speeds.
+            elapsed_minutes = max(elapsed_minutes, minutes)
             history.append({"status": status, "at": timestamp.isoformat()})
     if order.cancelled_at:
         history.append({"status": "CANCELLED", "at": order.cancelled_at.isoformat()})
     status = history[-1]["status"]
-    elapsed_minutes = (cutoff - order.placed_at).total_seconds() * speed / 60
     remaining = max(0, ceil(2 + eta - elapsed_minutes))
     return {
         "order_id": order.id,
@@ -174,7 +177,7 @@ def cancel_order(db: Session, user_id: int, order_id: str) -> dict:
     order = db.get(Order, (user_id, order_id), populate_existing=True)
     if order is None:
         return common.error("NOT_FOUND")
-    at = common.now()
+    at = max(common.now(), order.placed_at)
     current = _tracking(order, at)
     if not current["can_cancel"]:
         return common.error("CANNOT_CANCEL", f"Cannot cancel an order in {current['status']}.")

@@ -200,3 +200,28 @@ def test_cancellation_persists_and_freezes_history(db, make_user, clock, minutes
     assert cancel_order(db, uid, oid)["error"]["code"] == "CANNOT_CANCEL"
     for status in ("PLACED", "CANCELLED"):
         assert db.get(OrderEvent, (uid, oid, status)) is not None
+
+
+def test_fractional_event_times_and_clock_skew(db, make_user, clock, monkeypatch):
+    monkeypatch.setattr(config, "settings", config.Settings(sim_speed=11))
+    uid = make_user().id
+    oid = place_order(db, uid, preview_dosa(db, uid))["order_id"]
+    clock(42 / 11)
+    result = track_order(db, uid, oid)
+    assert result["status"] == "DELIVERED" and result["minutes_left"] == 0
+    # A second host can read just before the placement timestamp.
+    clock(-0.001)
+    result = track_order(db, uid, oid)
+    assert result["status"] == "PLACED" and result["minutes_left"] == 42
+
+
+def test_enforced_hours_rechecked_when_restaurant_closes(db, make_user, clock, monkeypatch):
+    monkeypatch.setattr(config, "settings", config.Settings(enforce_open_hours=True))
+    uid = make_user().id
+    clock(449)  # 22:59 IST
+    key = preview_dosa(db, uid)
+    clock(450)
+    assert add_to_cart(db, uid, "D0001")["error"]["code"] == "RESTAURANT_CLOSED"
+    assert preview_order(db, uid)["error"]["code"] == "RESTAURANT_CLOSED"
+    assert place_order(db, uid, key)["error"]["code"] == "RESTAURANT_CLOSED"
+    assert count_orders(db, uid) == 0
