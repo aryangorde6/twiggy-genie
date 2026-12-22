@@ -1,0 +1,16 @@
+**
+!pyproject.toml
+!uv.lock
+!app/
+!app/**
+!data/
+!data/restaurants.json
+!data/dishes.json
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.key
+**/*.pem
+**/*.db
+**/credentials*.json
+**/service-account*.json
