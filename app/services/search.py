@@ -12,7 +12,9 @@ from app.services import common
 from app.services.menu import dish_info, restaurant_info
 from app.services.phrases import parse
 
-FILLERS = set("""
+# Words that say nothing about the food. The menu uses fewer than a hundred words, so any other word
+# is taken for a dish nobody sells. Without this list "hi" would be one of those.
+FILLERS = frozenset(words("""
     i me my we us add want would like to have get show find order please some something food a an the for
     under below above over within at most than up around budget rs rupee inr cost price cheap
     one two three four five six seven eight nine ten people person pax serving portion
@@ -23,7 +25,23 @@ FILLERS = set("""
     kuch mujhe chahiye chaiye khana khane mein me ka ki ke hai ho do dedo karo batao accha acha aur ya
     se ko koi bhi hun hoon main mera meri mere beti beta wala wali wale isme kya de dena dijiye dikhao lao
     dalna daalna dalo khata khati khate khaate sakta sakti sakte cheez mat nahi nhi
-""".split())
+    oh ah uh um hm hmm hey hi hello yo genie dear ok okay k yes yeah yep yup ya sure alright right cool perfect
+    awesome lovely great thanks thank sorry wait well so then but because since if also again another other just
+    only really actually basically honestly literally maybe perhaps possible possibly instead rather else
+    think feel feeling mean meant know guess see look looking try let make made go going come craving crave
+    fancy mood hungry starving famished bhookh bhook need love loved would should might may must shall did doe has
+    had been was were did got give take bring send eat eating about mind never forget say said tell told idea kind
+    sort type way day time last once every yet still quite don didn doesn isn won ahead what which where when why how who there here this these those them us our your
+    yours his her she he its much many bit little lot enough big small simple proper decent usual same different
+    new popular famous famou favourite favorite delicious yummy amazing filling heavy hot late early quick quickly
+    asap urgent urgently immediately evening night afternoon morning noon later week weekend
+    mom mum mummy mother dad papa father parent brother sister wife husband son daughter kid child children baby
+    boss office colleague guest grandma grandpa friend uncle aunty m s d ll ve re t
+    yaar bhai bhaiya arre are phir fir toh bas chalo chalega chalegi hi haan ji abhi jaldi aaj raat shaam subah
+    dopahar liye yeh ye woh wo wahi hum humein hume hame humko tum aap apna apne kaise kitna kitne kahan kab
+    milega milegi banao mangwa mangao mangwao bhejo bhej lagao plz pls zara thodi thoda matlab achhi acchi sahi
+    badhiya mast lagi lag rahi raha rahe tha thi hoga hogi karna kar karke batana dikha sakte ghar mummy didi
+"""))
 _MODIFIERS = {"veg", "vegetarian", "vegan", "eggless", "nonveg", "jain", "mild", "spicy"}
 _SWEET = {"sweet", "meetha", "mitha", "mithai"}
 _VENUE_NUMBER = re.compile(r"\b[a-z]+\s+(?:house|express|hub|junction|corner|co|darbar|"

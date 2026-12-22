@@ -24,6 +24,8 @@ _NOT_THAT = re.compile(
 _NO_ALLERGY = re.compile(r"\b(?:koi |[\w-]+ se )?(?:allergy|allergic) (?:nahi|nhi)(?: hai| hun| hoon)?\b")
 # "Doodh wali cheez" is anything with milk in it.
 _THING_WITH = re.compile(r"\bwa*l[aei] (?:cheez\w*|chiz\w*|dish|khana|item)\b")
+# "No wait, paneer" and "no thanks" say no to the conversation, not to a food.
+_JUST_NO = re.compile(r"\bno,? (?:no|wait|actually|sorry|thanks?|thank you|problem|worries|idea|need|let's|make it)\b,?")
 # These words start a new thought, so whatever follows them is wanted again.
 _RESUME = frozenset("""
     but with please want order under below above for suggest find give show get make today tonight
@@ -112,7 +114,7 @@ def parse(text: str) -> Phrases:
     text = _NOT_THAT.sub(" nahi ", _NO_ALLERGY.sub(" ; ", _THING_WITH.sub(" ", text)))
     max_eta, text = _limit(_ETA, text)
     max_price, text = _limit(_PRICE, text)
-    text = _LEAVE_OUT.sub(" no ", text)
+    text = _LEAVE_OUT.sub(" no ", _JUST_NO.sub(" ; ", text))
     text = re.sub(r"[-\s]+free\b", " free", text)
 
     kept, left_out, phrase = [], set(), []
