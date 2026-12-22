@@ -1,9 +1,36 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.guardrails import words
 from app.models import Dish, Restaurant
 from app.services import common
 from app.services.menu import dish_info, restaurant_info
+
+
+FILLERS = set("i me want would like to have get show find order please some something food a an the for".split())
+
+
+def _matches(db, rows, restaurants, terms):
+    direct, by_name = [], []
+    for dish in rows:
+        restaurant = restaurants[dish.restaurant_id]
+        dish_words = {*words(dish.name), dish.id.casefold()}
+        cuisine = set(words(restaurant.cuisine))
+        if terms <= dish_words:
+            direct.append((dish, "dish"))
+        elif terms <= cuisine | dish_words:
+            direct.append((dish, "cuisine"))
+        elif terms <= {*words(restaurant.name), restaurant.id.casefold()}:
+            by_name.append((dish, "restaurant_name"))
+    if direct or not by_name:
+        return direct
+    # A food absent from this city is still a food. A venue with that word
+    # in its name is only relevant for an actual venue query.
+    if any(terms <= set(words(name)) for name in db.scalars(select(Restaurant.cuisine).distinct())):
+        return []
+    if any(terms <= set(words(name)) for name in db.scalars(select(Dish.name).distinct())):
+        return []
+    return by_name
 
 
 def search_restaurants(
@@ -35,7 +62,11 @@ def search_restaurants(
         if include_closed or not common.serviceability(user, r, at)
     }
     dishes = select(Dish).where(Dish.restaurant_id.in_(candidates.keys()))
-    if veg_only:
+    tokens = set(words(query or ""))
+    terms = tokens - FILLERS - {"veg", "vegetarian", "spicy"}
+    if "spicy" in tokens:
+        min_spice = max(3, min_spice or 0)
+    if veg_only or tokens.intersection({"veg", "vegetarian"}):
         dishes = dishes.where(Dish.veg_type == "veg")
     if max_dish_price is not None:
         dishes = dishes.where(Dish.price <= max_dish_price)
@@ -44,17 +75,13 @@ def search_restaurants(
     if max_spice is not None:
         dishes = dishes.where(Dish.spice_level <= max_spice)
 
-    text = (query or "").strip().casefold()
     journeys = {rid: common.journey(user, r) for rid, r in candidates.items()}
     results = {}
     shown = set()
     # Fastest safe match supplies the restaurant ETA. Apply limit after safety checks.
-    for dish in db.scalars(dishes.order_by(Dish.prep_minutes, Dish.price, Dish.id)):
+    rows = db.scalars(dishes.order_by(Dish.prep_minutes, Dish.price, Dish.id))
+    for dish, matched_on in _matches(db, rows, candidates, terms):
         r = candidates[dish.restaurant_id]
-        if text and not any(text in field.casefold() for field in (
-            r.name, r.id, r.cuisine, dish.name, dish.id,
-        )):
-            continue
         distance, travel = journeys[r.id]
         if max_eta_minutes is not None and dish.prep_minutes + travel > max_eta_minutes:
             continue
@@ -70,6 +97,7 @@ def search_restaurants(
             results[r.id] = {
                 **restaurant_info(r, distance, at),
                 "eta_minutes": info["eta_minutes"],
+                "matched_on": matched_on,
                 "matching_dishes": [],
             }
         matches = results[r.id]["matching_dishes"]

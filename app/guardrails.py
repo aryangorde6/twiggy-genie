@@ -34,7 +34,7 @@ def words(text: str) -> list[str]:
             word = word[:-3] + "y"
         elif word.endswith(("shes", "ches", "xes", "sses")):
             word = word[:-2]
-        elif len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        elif len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us")):
             word = word[:-1]
         result.append(word)
     return result

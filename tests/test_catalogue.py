@@ -91,3 +91,21 @@ def test_search_suggests_distinct_dishes_but_variant_stays_available(db, make_us
     r001 = next(r for r in large if r["id"] == "R001")
     assert [d["id"] for d in r001["matching_dishes"]] == ["D0025"]
     assert {"D0001", "D0025"} <= {d["id"] for d in get_menu(db, uid, "R001")["dishes"]}
+
+
+def test_natural_queries_prefer_dishes_and_cuisine_to_names(db, make_user):
+    uid = make_user(city="Mumbai").id
+    matches = search_restaurants(db, uid, query="please order some spicy veg biryanis")["restaurants"]
+    assert matches
+    for result in matches:
+        assert result["matched_on"] in {"dish", "cuisine"}
+        for dish in result["matching_dishes"]:
+            assert dish["veg_type"] == "veg" and dish["spice_level"] >= 3
+    uid = make_user().id
+    chinese = search_restaurants(db, uid, query="Chinese food")["restaurants"]
+    assert chinese and all(r["matched_on"] == "cuisine" for r in chinese)
+    assert not search_restaurants(db, uid, query="biryani")["restaurants"]
+    named = search_restaurants(db, uid, query="Biryani Express 31")["restaurants"]
+    assert named[0]["id"] == "R031" and named[0]["matched_on"] == "restaurant_name"
+    found = search_restaurants(db, uid, query="something like masala dosas")["restaurants"]
+    assert found and all(r["matched_on"] == "dish" for r in found)
