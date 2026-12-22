@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { ASHA, playDemo } from "./demo.js";
 import { h } from "./dom.js";
 import { showExample } from "./example.js";
 import { onSubmit, profileFields, readProfile } from "./fields.js";
@@ -11,10 +12,10 @@ const SAMPLES = [
 
 const signUp = (account) => api("/signup", { method: "POST", body: account });
 
-function throwaway({ diet, allergens, city, budget }) {
+function throwaway({ name = "Guest", diet, allergens, city, budget }) {
   // Nobody signs in to this account again, so its password is random and never shown.
   const secret = crypto.randomUUID() + crypto.randomUUID();
-  return { email: `guest-${crypto.randomUUID()}@guest.invalid`, password: secret, name: "Guest", diet, allergens, city, budget };
+  return { email: `guest-${crypto.randomUUID()}@guest.invalid`, password: secret, name, diet, allergens, city, budget };
 }
 
 export function setUpWelcome(onSignedIn) {
@@ -22,6 +23,23 @@ export function setUpWelcome(onSignedIn) {
   const login = document.getElementById("login");
   const signup = document.getElementById("signup");
   signup.querySelector("[data-profile-fields]").replaceWith(...profileFields());
+
+  const watch = document.getElementById("watch");
+  const problem = document.getElementById("watch-problem");
+  watch.addEventListener("click", async () => {
+    watch.disabled = true;
+    problem.hidden = true;
+    try {
+      await onSignedIn(await signUp(throwaway(ASHA)));
+      playDemo();
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+    } finally {
+      watch.disabled = false;
+    }
+  });
+  watch.disabled = false;
 
   document.getElementById("samples").append(...SAMPLES.map((sample) => {
     const button = h("button", { type: "button", class: "sample" }, h("strong", {}, sample.title), h("span", {}, sample.detail));

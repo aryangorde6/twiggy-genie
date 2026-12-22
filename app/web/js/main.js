@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { loadCart } from "./cart.js";
 import { openChat } from "./chat.js";
+import { stopDemo } from "./demo.js";
 import { renderOrders, stopFollowingAll } from "./orders.js";
 import { renderProfile } from "./profile.js";
 import { state, update } from "./state.js";
@@ -31,6 +32,7 @@ function route() {
     if (link.dataset.nav === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  if (view === "orders" || view === "profile") stopDemo();
   if (view === "orders") renderOrders(byId("orders")).catch(report);
   if (view === "profile") renderProfile(byId("profile"), signedOut);
 }
@@ -42,11 +44,12 @@ function signedIn(profile) {
   byId("cart").hidden = false;
   document.querySelectorAll("[data-signed-in]").forEach((link) => { link.hidden = false; });
   route();
-  Promise.all([loadCart(), openChat()]).catch(report);
+  return Promise.all([loadCart(), openChat()]).catch(report);
 }
 
 function signedOut() {
   hush();
+  stopDemo();
   stopFollowingAll();
   sessionStorage.clear();
   update({ profile: null, cart: null });

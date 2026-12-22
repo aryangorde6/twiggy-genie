@@ -31,7 +31,12 @@
       <div class="pitch">
         <h1>Order food by chatting. Nothing is ordered until you say yes.</h1>
         <p>Say it the way you would to a friend: “kuch spicy under ₹300, no peanuts”. Genie searches 120 restaurants in 6 cities, leaves out what you can’t eat, and shows the bill first.</p>
-        <h2>Try it as</h2>
+        <div class="watch">
+          <button type="button" id="watch" class="primary" disabled>Watch one order</button>
+          <p>Asha can’t eat peanuts and asks for peanut chikki. Her messages are typed for you, and Genie answers live. The yes at the end is yours.</p>
+        </div>
+        <p id="watch-problem" class="problem" role="alert" hidden></p>
+        <h2>Or be the shopper</h2>
         <div id="samples" class="samples"></div>
         <p class="quiet">Each one opens a throwaway account with those details filled in. Nothing to type.</p>
       </div>
@@ -66,6 +71,7 @@
       <div id="messages" class="messages"></div>
       <div class="dock">
         <a id="cartbar" class="cartbar" href="#/cart" hidden></a>
+        <p id="demo" class="demo" role="status" hidden><span></span> <button type="button" class="link">Stop and take over</button></p>
         <form id="composer" class="composer">
           <label class="visually-hidden" for="message">Message Genie</label>
           <textarea id="message" rows="1" maxlength="1000" placeholder="What do you feel like eating?" enterkeyhint="send"></textarea>
