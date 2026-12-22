@@ -3,12 +3,12 @@
 import json
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from app.db import Base, SessionLocal, engine
+from app.db import Base, engine
 from app.models import Dish, Restaurant
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -28,7 +28,17 @@ def seed(session: Session) -> None:
         session.execute(statement, rows)
 
 
+def initialize(database: Engine) -> None:
+    """Serialize schema inspection, DDL and seeding across simultaneous starts."""
+    with database.begin() as connection:
+        if connection.dialect.name == "sqlite":
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            connection.execute(select(func.pg_advisory_xact_lock(81523001)))
+        Base.metadata.create_all(connection)
+        with Session(connection) as session, session.begin():
+            seed(session)
+
+
 if __name__ == "__main__":
-    Base.metadata.create_all(engine)
-    with SessionLocal.begin() as session:
-        seed(session)
+    initialize(engine)

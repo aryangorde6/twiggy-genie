@@ -68,3 +68,25 @@ def test_rollback_restores_confirmation_and_cart(sessions):
         assert db.scalar(select(Order.id).where(Order.user_id == 1)) is None
         assert view_cart(db, 1)["total"] == 343
         assert place_order(db, 1, key)["status"] == "PLACED"
+
+
+def test_simultaneous_startup_uses_one_catalogue():
+    from app.models import Dish, Restaurant
+    from app.seed import initialize
+
+    with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory:
+        url = f"sqlite:///{directory}/startup.db"
+        engines = [make_engine(url), make_engine(url)]
+        barrier = Barrier(2)
+
+        def start(engine):
+            barrier.wait(timeout=5)
+            initialize(engine)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(start, engines))
+        for engine in engines:
+            with engine.connect() as connection:
+                assert connection.scalar(select(func.count()).select_from(Restaurant)) == 120
+                assert connection.scalar(select(func.count()).select_from(Dish)) == 3000
+            engine.dispose()
