@@ -1,12 +1,14 @@
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.config import Settings
+from app.db import make_engine
 from app.models import ApiToken, Cart, CartItem, Dish, Restaurant
 from app.seed import seed
+from tests.databases import SERVER, database
 
 
 def test_configuration(monkeypatch):
@@ -59,3 +61,22 @@ def test_database_also_rejects_cross_restaurant_items(db, make_user):
     db.add(CartItem(user_id=uid, restaurant_id="R001", dish_id="D0026", quantity=1))
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+@pytest.mark.skipif(not SERVER, reason="needs TEST_DATABASE_URL")
+def test_a_dropped_connection_is_replaced_before_anyone_notices():
+    with database() as url:
+        engine, admin = make_engine(url), make_engine(SERVER)
+        try:
+            with engine.connect() as connection:
+                assert connection.scalar(select(func.count()).select_from(Dish)) == 3000
+            with admin.connect() as connection:
+                dropped = connection.scalar(text(
+                    "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :name"
+                ), {"name": engine.url.database})
+            assert dropped == 1
+            with engine.connect() as connection:
+                assert connection.scalar(select(func.count()).select_from(Dish)) == 3000
+        finally:
+            engine.dispose()
+            admin.dispose()

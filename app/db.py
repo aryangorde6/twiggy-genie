@@ -9,9 +9,13 @@ class Base(DeclarativeBase):
 
 
 def make_engine(url: str) -> Engine:
+    options = {}
     if url.startswith(("postgres://", "postgresql://")):
         url = "postgresql+psycopg://" + url.split("://", 1)[1]
-    engine = create_engine(url, hide_parameters=True)
+        # A hosted database drops idle connections, so test each one before use. Its connection
+        # pooler can hand every transaction a different session, so do not keep prepared statements.
+        options = {"pool_pre_ping": True, "connect_args": {"prepare_threshold": None}}
+    engine = create_engine(url, hide_parameters=True, **options)
     if engine.dialect.name == "sqlite":
         @event.listens_for(engine, "connect")
         def enable_foreign_keys(connection, _record):
