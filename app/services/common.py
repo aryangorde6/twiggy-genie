@@ -22,6 +22,7 @@ MESSAGES = {
     "CONFIRMATION_INVALID": "Invalid confirmation. Preview your cart again.",
     "CONFIRMATION_EXPIRED": "Confirmation expired. Preview your cart again.",
     "CONFIRMATION_USED": "This confirmation has already been used.",
+    "DECLINED": "The shopper did not say yes. Nothing was ordered.",
     "CART_CHANGED": "Your cart or delivery details changed. Preview again.",
     "CANNOT_CANCEL": "This order can no longer be cancelled.",
 }

@@ -6,18 +6,53 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from app.auth import token_owner
+from app.auth import valid_token
 from app.config import Settings
+from app.services import common, orders
 from app.tools import INSTRUCTIONS, TOOLS, call_tool
 
 
 def _entries(value: str) -> list[str]:
     return [entry.strip() for entry in value.split(",") if entry.strip()]
+
+
+_DIALOG = types.ClientCapabilities(
+    elicitation=types.ElicitationCapability(form=types.FormElicitationCapability()))
+_YES = {"type": "object", "required": ["order"], "properties": {
+    "order": {"type": "boolean", "title": "Yes, place this order"}}}
+
+
+def _can_ask_the_shopper(ctx) -> bool:
+    """A personal token, in an app that shows a server's questions to the person using it.
+
+    Test tokens belong to scripts, where nobody could answer.
+    """
+    return (ctx.request.state.token_kind == "mcp"
+            and ctx.protocol_version in MODERN_PROTOCOL_VERSIONS
+            and ctx.session.check_client_capability(_DIALOG))
+
+
+def _said_yes(answer) -> bool:
+    return (isinstance(answer, types.ElicitResult) and answer.action == "accept"
+            and (answer.content or {}).get("order") is True)
+
+
+def _question(sessions: sessionmaker, user_id: int, confirmation_id) -> types.InputRequiredResult | None:
+    """The app shows this to the person and sends the answer beside the tool call, out of the model's reach."""
+    if not isinstance(confirmation_id, str):
+        return None
+    with sessions() as db:
+        message = orders.question_behind(db, user_id, confirmation_id)
+    if message is None:
+        return None
+    return types.InputRequiredResult(input_requests={"yes": types.ElicitRequest(
+        params=types.ElicitRequestFormParams(message=message, requested_schema=_YES))})
 
 
 def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTTPSessionManager:
@@ -36,9 +71,19 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
         return types.ListToolsResult(tools=list(tools.values()))
 
     async def invoke(ctx, params):
-        data = await asyncio.to_thread(
-            call_tool, sessions, ctx.request.state.user_id, params.name, params.arguments or {},
-        )
+        user_id, arguments = ctx.request.state.user_id, params.arguments or {}
+        data = None
+        if params.name == "place_order" and _can_ask_the_shopper(ctx):
+            answer = (params.input_responses or {}).get("yes")
+            if answer is None:
+                question = await asyncio.to_thread(
+                    _question, sessions, user_id, arguments.get("confirmation_id"))
+                if question:
+                    return question
+            elif not _said_yes(answer):
+                data = common.error("DECLINED")
+        if data is None:
+            data = await asyncio.to_thread(call_tool, sessions, user_id, params.name, arguments)
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
             structuredContent=data, isError="error" in data,
@@ -72,25 +117,26 @@ class BearerEndpoint:
     def __init__(self, sessions: sessionmaker):
         self.sessions = sessions
 
-    def _owner(self, header: str) -> int | None:
+    def _owner(self, header: str) -> tuple[int, str] | None:
         scheme, _, token = header.partition(" ")
         if scheme.casefold() != "bearer" or not token:
             return None
         with self.sessions() as db:
-            return token_owner(db, token, ("eval", "mcp"))
+            found = valid_token(db, token, ("eval", "mcp"))
+            return (found.user_id, found.kind) if found else None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         request = Request(scope)
         headers = request.headers.getlist("authorization")
-        uid = await asyncio.to_thread(self._owner, headers[0]) if len(headers) == 1 else None
-        if uid is None:
+        owner = await asyncio.to_thread(self._owner, headers[0]) if len(headers) == 1 else None
+        if owner is None:
             response = JSONResponse(
                 {"error": {"code": "UNAUTHORIZED", "message": "Valid bearer token required."}},
                 status_code=401, headers={"WWW-Authenticate": "Bearer"},
             )
             await response(scope, receive, send)
             return
-        request.state.user_id = uid
+        request.state.user_id, request.state.token_kind = owner
         # The SDK only needs the authenticated identity, never the credentials.
         scope["headers"] = [
             (key, value) for key, value in scope["headers"] if key not in (b"authorization", b"cookie")

@@ -1,10 +1,11 @@
 # Architecture
 
-**The model can suggest anything. It cannot order anything the shopper did not agree to.** Most of the choices below follow from that sentence.
+**The model can suggest anything. The yes has to come from the shopper, by a way the model can't use.** Most of the choices below follow from that sentence.
 
 - [The pieces](#the-pieces)
 - [One order, step by step](#one-order-step-by-step)
 - [Why the confirmation id lives in code](#why-the-confirmation-id-lives-in-code)
+  - [When another assistant holds the bill](#when-another-assistant-holds-the-bill)
 - [When Genie asks and when it acts](#when-genie-asks-and-when-it-acts)
 - [Guardrails](#guardrails)
 - [Data model](#data-model)
@@ -65,7 +66,7 @@ sequenceDiagram
     Genie-->>Shopper: a live order card
 ```
 
-An outside assistant follows the same path over `/mcp`. The difference is that it holds the confirmation id itself, so the tool descriptions tell it to show the bill and wait for a yes. The server can't see that conversation. What it can guarantee is that a bill for exactly this cart was produced first, minutes ago, for this user, and that it is used once.
+An outside assistant follows the same path over `/mcp`. The difference is that it holds the confirmation id itself, and the server can't see its conversation with the shopper. See [when another assistant holds the bill](#when-another-assistant-holds-the-bill).
 
 ## Why the confirmation id lives in code
 
@@ -90,6 +91,34 @@ Diet, allergies, city and closed restaurants are checked again at the same momen
 **Above ₹2,000 or over the shopper's own budget, one yes is not enough.** The first `place_order` places nothing. It returns the reason and a second id, and only that one completes the order.
 
 **In our own chat the model never holds the key.** `place_order` is not among the tools the model is offered, and confirmation ids are removed from everything it reads. The server keeps the id and uses it only when the shopper's very next message is a plain yes.
+
+### When another assistant holds the bill
+
+The id proves that a bill for exactly this cart was made for this shopper minutes ago. It doesn't prove that a person read it. An assistant that calls `preview_order` and then `place_order` has a perfectly good id and nobody's yes, and in testing one did exactly that, for ₹4,090.
+
+So the server asks the person itself, with the protocol's own mechanism (elicitation, in MCP 2026-07-28):
+
+```mermaid
+sequenceDiagram
+    actor Shopper
+    participant App as Assistant's app
+    participant Model as Its model
+    participant Twiggy as /mcp
+    Model->>App: place_order with the id
+    App->>Twiggy: tools/call
+    Twiggy-->>App: input_required: the bill, and "place this order?"
+    App->>Shopper: shows Twiggy's question
+    Shopper->>App: yes
+    App->>Twiggy: the same call, with the answer beside the arguments
+    Twiggy-->>App: the order
+```
+
+- **The answer isn't a tool argument**, so the model has no way to write it. The app sends it.
+- **The question comes from the database**, not from what the model said about the order.
+- **An id that couldn't order anything is refused first**, so nobody is asked about a dead bill.
+- **Nothing is kept between the two calls.** The same id is checked again from the start, so any server instance can finish it.
+
+It needs a personal token and an app that supports it. Test tokens skip the question, because a script has nobody to ask. For an older app the yes still passes through the assistant: the answers of `preview_order` and `place_order` say that nothing is ordered yet and that it must stop and wait. That lowers the risk. It doesn't remove it, and it is the first of the [known limits](#known-limits).
 
 ## When Genie asks and when it acts
 
@@ -231,6 +260,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 
 ## Known limits
 
+- **An older assistant app can say yes for you.** If it can't show the server's question, the server has only the assistant's word that you agreed. Diet, allergies, the address and the price on the bill are still enforced.
 - **A chat waits after a crash.** If the server dies in the middle of an answer, that chat accepts the next message only after 90 seconds. Orders and carts are not affected, and a new chat works at once.
 - **Voice has been checked in Chrome only.** Safari should work with the same code, but nobody has tried it there yet.
 - **Distance is measured from the city centre.** The address is a line of text and isn't turned into coordinates.

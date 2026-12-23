@@ -4,7 +4,7 @@
 
 Order food from any AI assistant, or from Twiggy's own chat. Say "something spicy under ₹300, no peanuts, I'm vegetarian" and it finds dishes that are safe for you, shows the bill, and orders only after you say yes.
 
-**The AI can suggest anything. It cannot order anything you didn't agree to.** That rule, along with diet, allergies and budget, is enforced by code and not by the prompt. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
+**The AI can suggest anything. In Genie's chat it cannot order anything: only your yes to the bill on the screen does.** Diet, allergies and budget are enforced by code too, not by the prompt, and that holds for every assistant that connects. [ARCHITECTURE.md](ARCHITECTURE.md) explains how, and what changes when [another assistant holds the bill](#who-says-yes).
 
 | The question | What was measured |
 |---|---|
@@ -97,6 +97,16 @@ curl -s $BASE/mcp -H "Authorization: Bearer $TOKEN" \
 
 With the peanut allergy above, this one is refused with `ALLERGEN_CONFLICT`: D0754 is Peanut Chikki.
 
+### Who says yes
+
+An outside assistant has to get a bill first, and the bill's id works once, for five minutes, for exactly that cart. But the server can't see your conversation with it, so how does it know the yes was yours?
+
+- **It asks you itself.** With a personal token, in an app that can show a question from a server, `place_order` doesn't order. The app shows you the bill, and your answer travels beside the tool call, where the AI can't write it. No answer or a no means no order (`DECLINED`).
+- **An app without that dialog** leaves the yes to the assistant. Every bill then carries a `next_step` that says nothing is ordered yet and to stop and wait. Most assistants do. It is an instruction, not a guarantee.
+- **Test tokens are never asked**, because a script has nobody to ask. They order with the id alone.
+
+This exists because of a test. Two outside models were each given only the `/mcp` address and a shopper's sentence. One of them ordered ₹4,090 of food in a single turn: it made the bill, sent the id, and sent the second id too, with nobody saying yes.
+
 ### Tools
 
 | Tool | What it does |
@@ -106,7 +116,7 @@ With the peanut allergy above, this one is refused with `ALLERGEN_CONFLICT`: D07
 | `add_to_cart` | Adds a dish by its id, unless a rule forbids it |
 | `view_cart` | Shows the items, total, delivery time and warnings |
 | `preview_order` | Returns the bill and a `confirmation_id`, valid once and for five minutes |
-| `place_order` | Orders with that id. Above ₹2,000 or over budget it asks for a second confirmation first |
+| `place_order` | Orders with that id, after [asking you](#who-says-yes) where the app allows it. Above ₹2,000 or over budget it needs a second confirmation |
 | `track_order` | Shows the stage, its history and the minutes left |
 | `cancel_order` | Cancels an order the kitchen hasn't started |
 | `update_cart_item` | Extra: changes a quantity, or removes the dish with 0 |
@@ -120,7 +130,7 @@ Every refusal has the form `{"error": {"code": "...", "message": "..."}}`. If an
 |---|---|
 | The dish | `ALLERGEN_CONFLICT`, `DIET_CONFLICT`, `NOT_FOUND`, `QUANTITY_LIMIT` |
 | The restaurant | `RESTAURANT_CLOSED`, `OUT_OF_DELIVERY_AREA`, `DIFFERENT_RESTAURANT` |
-| The confirmation | `CONFIRMATION_REQUIRED`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_USED`, `CART_CHANGED`, `CART_EMPTY` |
+| The confirmation | `CONFIRMATION_REQUIRED`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_USED`, `DECLINED`, `CART_CHANGED`, `CART_EMPTY` |
 | The order | `CANNOT_CANCEL` |
 | The request | `INVALID_INPUT`, `INTERNAL_ERROR` |
 | Only in Genie's chat | `AVOIDED_IN_CHAT` (you said "no paneer"), `CANCELLATION_REQUIRED` (you haven't asked to cancel) |
@@ -166,7 +176,7 @@ TEST_DATABASE_URL=postgresql://postgres:local-test-only@127.0.0.1:55432/postgres
 docker stop twiggy-test
 ```
 
-Every push runs the suite on both databases, then builds the Docker image and places an order through it with `tests/smoke.py`. The same script checks any running address: `python3 tests/smoke.py $BASE`.
+Every push runs the suite on both databases, then builds the Docker image and places an order through it with `tests/smoke.py`. The same script checks any running address: `python3 tests/smoke.py $BASE`. It also checks the live link twice a day (`.github/workflows/live.yml`).
 
 ## Feature status
 

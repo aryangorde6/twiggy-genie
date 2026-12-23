@@ -61,15 +61,20 @@ def issue_token(db: Session, user_id: int, kind: Kind) -> str:
     return raw
 
 
-def token_owner(db: Session, token: str | None, kinds: tuple[Kind, ...]) -> int | None:
+def valid_token(db: Session, token: str | None, kinds: tuple[Kind, ...]) -> ApiToken | None:
     if not token:
         return None
-    return db.scalar(select(ApiToken.user_id).where(
+    return db.scalar(select(ApiToken).where(
         ApiToken.token_hash == token_hash(token),
         ApiToken.kind.in_(kinds),
         ApiToken.revoked.is_(False),
         ApiToken.expires_at > datetime.now(UTC),
     ))
+
+
+def token_owner(db: Session, token: str | None, kinds: tuple[Kind, ...]) -> int | None:
+    found = valid_token(db, token, kinds)
+    return found.user_id if found else None
 
 
 def revoke(db: Session, user_id: int, kind: Kind, token: str | None = None) -> None:

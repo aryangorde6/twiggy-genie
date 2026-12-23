@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from contextlib import asynccontextmanager
 
 import pytest
-from mcp import Client
+from mcp import Client, types
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
@@ -29,11 +29,11 @@ def eval_token(http, city="Bengaluru", diet="veg", allergens=None, budget=500):
 
 
 @asynccontextmanager
-async def connect(http, token, path="/mcp", mode="auto"):
+async def connect(http, token, path="/mcp", mode="auto", **options):
     headers = {"Authorization": f"Bearer {token}", "Host": "twiggy.example.org"}
     async with create_mcp_http_client(headers=headers) as network:
         transport = streamable_http_client(str(http.base_url.join(path)), http_client=network)
-        async with Client(transport, read_timeout_seconds=5, mode=mode) as client:
+        async with Client(transport, read_timeout_seconds=5, mode=mode, **options) as client:
             yield client
 
 
@@ -243,5 +243,121 @@ def test_assistant_tool_metadata_and_cuisine_source(live):
             results = await call(client, "search_restaurants", cuisine="South Indian")
             assert results["restaurants"]
             assert all(r["matched_on"] == "cuisine" for r in results["restaurants"])
+
+    asyncio.run(run())
+
+
+def shopper_token(live, **profile):
+    """A personal token, the kind a shopper makes on the profile page for the assistant they use."""
+    http, sessions = live
+    owner = eval_token(http, **profile)
+    with sessions.begin() as db:
+        return auth.issue_token(db, auth.token_owner(db, owner, ("eval",)), "mcp")
+
+
+def answers(asked, *replies):
+    """The app's own dialog. It records what the person was shown and gives their answers in turn."""
+    left = list(replies)
+
+    async def dialog(context, params):
+        asked.append(params.message)
+        action, content = left.pop(0)
+        return types.ElicitResult(action=action, content=content)
+    return dialog
+
+
+YES, NO = ("accept", {"order": True}), ("decline", None)
+
+
+@pytest.mark.parametrize("reply", [NO, ("cancel", None), ("decline", {"order": True}), ("accept", {"order": False}), ("accept", {})])
+def test_the_person_answers_for_a_personal_token_not_the_assistant(live, reply):
+    http, _ = live
+    token = shopper_token(live)
+    asked = []
+
+    async def run():
+        async with connect(http, token, elicitation_callback=answers(asked, reply, YES)) as client:
+            await call(client, "add_to_cart", dish_id="D0001")
+            key = (await call(client, "preview_order"))["confirmation_id"]
+            # The assistant sends the id without waiting for anyone. The person has not said yes.
+            await call(client, "place_order", confirmation_id=key, error="DECLINED")
+            assert (await call(client, "view_cart"))["total"] == 343
+            assert not (await call(client, "get_my_profile"))["recent_orders"]
+            order = await call(client, "place_order", confirmation_id=key)
+            assert order["status"] == "PLACED"
+
+    asyncio.run(run())
+    assert len(asked) == 2 and "₹343" in asked[0] and "from" in asked[0]
+
+
+def test_the_person_is_asked_twice_above_2000(live):
+    http, _ = live
+    token = shopper_token(live, budget=5000)
+    asked = []
+
+    async def run():
+        async with connect(http, token, elicitation_callback=answers(asked, YES, NO, YES)) as client:
+            await call(client, "add_to_cart", dish_id="D0001", quantity=6)
+            key = (await call(client, "preview_order"))["confirmation_id"]
+            step = await call(client, "place_order", confirmation_id=key)
+            assert step["status"] == "needs_second_confirmation"
+            second = step["second_confirmation_id"]
+            await call(client, "place_order", confirmation_id=second, error="DECLINED")
+            assert (await call(client, "place_order", confirmation_id=second))["status"] == "PLACED"
+
+    asyncio.run(run())
+    assert len(asked) == 3
+    assert all("₹2058" in question for question in asked)
+    assert "above ₹2,000" in asked[1] and "still" in asked[1]
+
+
+def test_a_dead_confirmation_is_refused_without_bothering_the_person(live):
+    http, _ = live
+    token = shopper_token(live)
+    asked = []
+
+    async def run():
+        async with connect(http, token, elicitation_callback=answers(asked, YES)) as client:
+            await call(client, "place_order", confirmation_id="invented", error="CONFIRMATION_INVALID")
+            await call(client, "place_order", error="CONFIRMATION_REQUIRED")
+            await call(client, "add_to_cart", dish_id="D0001")
+            key = (await call(client, "preview_order"))["confirmation_id"]
+            await call(client, "update_cart_item", dish_id="D0001", quantity=2)
+            await call(client, "place_order", confirmation_id=key, error="CART_CHANGED")
+            assert not asked
+
+    asyncio.run(run())
+
+
+def test_nobody_is_asked_when_nobody_can_answer(live):
+    """Test tokens belong to scripts, and older apps have no dialog. Both order with the id alone."""
+    http, _ = live
+    asked = []
+
+    async def order(token, **options):
+        async with connect(http, token, **options) as client:
+            await call(client, "add_to_cart", dish_id="D0001")
+            key = (await call(client, "preview_order"))["confirmation_id"]
+            assert (await call(client, "place_order", confirmation_id=key))["status"] == "PLACED"
+
+    dialog = answers(asked, NO)
+    asyncio.run(order(eval_token(http), elicitation_callback=dialog))
+    personal = shopper_token(live)
+    asyncio.run(order(personal))
+    asyncio.run(order(personal, mode="legacy", elicitation_callback=dialog))
+    assert not asked
+
+
+def test_every_unfinished_order_tells_the_assistant_to_stop_and_wait(live):
+    http, _ = live
+
+    async def run():
+        async with connect(http, eval_token(http, budget=5000)) as client:
+            await call(client, "add_to_cart", dish_id="D0001", quantity=6)
+            bill = await call(client, "preview_order")
+            second = await call(client, "place_order", confirmation_id=bill["confirmation_id"])
+            for step in (bill, second):
+                assert step["next_step"].startswith("Nothing is ordered yet.") and "wait" in step["next_step"]
+                assert "₹2058" in step["message_for_user"] and bill["cart"]["restaurant_name"] in step["message_for_user"]
 
     asyncio.run(run())

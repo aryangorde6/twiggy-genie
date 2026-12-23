@@ -36,9 +36,31 @@ def _confirmation(
 ) -> Confirmation:
     return Confirmation(
         user_id=user.id, id=secrets.token_urlsafe(32), cart_hash=_cart_hash(user, snapshot),
-        total=snapshot.total, reasons=confirmation_reasons(snapshot.total, user.budget),
+        total=snapshot.total, reasons=_reasons(user, snapshot),
         stage=stage, expires_at=expires_at,
     )
+
+
+# Read by outside assistants, which hold the id themselves. One that isn't told to stop may go on.
+_WAIT = "Nothing is ordered yet. Show message_for_user, end your turn and wait. "
+
+
+def _bill(user: User, snapshot: CartSnapshot) -> str:
+    items = ", ".join(f"{item['quantity']} × {item['name']}" for item in snapshot.items)
+    return (f"{items} from {snapshot.summary(user)['restaurant_name']}. Total ₹{snapshot.total}. "
+            f"Delivery to {user.address_text} in about {snapshot.eta_minutes} minutes.")
+
+
+def _first_message(user: User, snapshot: CartSnapshot, reasons: list[str]) -> str:
+    message = _bill(user, snapshot)
+    if reasons:
+        message += f" This order is {' and '.join(reasons)}. A second confirmation will be required."
+    unknown = unknown_allergens(user.allergens)
+    return f"{message} {allergen_warning(unknown)}" if unknown else message
+
+
+def _second_message(user: User, snapshot: CartSnapshot, reasons: list[str]) -> str:
+    return f"This order is {' and '.join(reasons)}. {_bill(user, snapshot)} Do you still want it?"
 
 
 def preview_order(db: Session, user_id: int) -> dict:
@@ -53,22 +75,11 @@ def preview_order(db: Session, user_id: int) -> dict:
     confirmation = _confirmation(user, snapshot, 1, at + timedelta(minutes=5))
     db.add(confirmation)
     db.flush()
-    cart = snapshot.summary(user)
-    items = ", ".join(f"{item['quantity']} × {item['name']}" for item in snapshot.items)
-    message = (
-        f"{items}. Total ₹{snapshot.total}. Delivery to {user.address_text} "
-        f"in about {snapshot.eta_minutes} minutes."
-    )
-    if confirmation.reasons:
-        message += " This order is " + " and ".join(confirmation.reasons) + "."
-        message += " A second confirmation will be required."
     unknown = unknown_allergens(user.allergens)
-    if unknown:
-        message += " " + allergen_warning(unknown)
     return {
         "confirmation_id": confirmation.id,
         "expires_at": confirmation.expires_at.isoformat(),
-        "cart": cart,
+        "cart": snapshot.summary(user),
         "total": snapshot.total,
         "eta_minutes": snapshot.eta_minutes,
         "deliver_to": user.address_text,
@@ -81,7 +92,8 @@ def preview_order(db: Session, user_id: int) -> dict:
             "over_budget": is_over_budget(snapshot.total, user.budget),
             "above_2000": is_high_value(snapshot.total),
         },
-        "message_for_user": message,
+        "message_for_user": _first_message(user, snapshot, confirmation.reasons),
+        "next_step": _WAIT + "Call place_order only after the shopper's next message says yes to this bill.",
     }
 
 
@@ -102,6 +114,39 @@ def _already_used(db: Session, confirmation: Confirmation) -> dict:
         f"{venue} for ₹{order.total}. Nothing new was ordered.", order_id=order.id)
 
 
+def _behind(db: Session, user: User, confirmation_id: str, at: datetime):
+    """The confirmation and the cart it was made for, or the reason this id can't order anything."""
+    confirmation = db.get(Confirmation, (user.id, confirmation_id), populate_existing=True)
+    if confirmation is None:
+        return None, None, common.error("CONFIRMATION_INVALID")
+    if confirmation.used_at is not None:
+        return None, None, _already_used(db, confirmation)
+    if confirmation.expires_at <= at:
+        return None, None, common.error("CONFIRMATION_EXPIRED")
+    snapshot = read_cart(db, user, at)
+    if snapshot.conflicts:
+        return None, None, common.error(*next(iter(snapshot.conflicts.items())))
+    if not snapshot.items or confirmation.cart_hash != _cart_hash(user, snapshot):
+        return None, None, common.error("CART_CHANGED")
+    if confirmation.stage == 2 and set(_reasons(user, snapshot)) - set(confirmation.reasons):
+        return None, None, common.error("CART_CHANGED")
+    return confirmation, snapshot, None
+
+
+def _reasons(user: User, snapshot: CartSnapshot) -> list[str]:
+    return confirmation_reasons(snapshot.total, user.budget)
+
+
+def question_behind(db: Session, user_id: int, confirmation_id: str) -> str | None:
+    """What to ask the shopper before this id is used. None when it could not order anything."""
+    user = common.load_user(db, user_id)
+    confirmation, snapshot, refusal = _behind(db, user, confirmation_id, common.now())
+    if refusal:
+        return None
+    write = _second_message if confirmation.stage == 2 else _first_message
+    return write(user, snapshot, _reasons(user, snapshot))
+
+
 def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -> dict:
     if not confirmation_id:
         return common.error("CONFIRMATION_REQUIRED")
@@ -109,23 +154,11 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
     # creation and cart clearing all commit in the same transaction.
     user = common.load_user(db, user_id, lock=True)
     at = common.now()
-    confirmation = db.get(Confirmation, (user_id, confirmation_id), populate_existing=True)
-    if confirmation is None:
-        return common.error("CONFIRMATION_INVALID")
-    if confirmation.used_at is not None:
-        return _already_used(db, confirmation)
-    if confirmation.expires_at <= at:
-        return common.error("CONFIRMATION_EXPIRED")
+    confirmation, snapshot, refusal = _behind(db, user, confirmation_id, at)
+    if refusal:
+        return refusal
 
-    snapshot = read_cart(db, user, at)
-    if snapshot.conflicts:
-        return common.error(*next(iter(snapshot.conflicts.items())))
-    if not snapshot.items or confirmation.cart_hash != _cart_hash(user, snapshot):
-        return common.error("CART_CHANGED")
-
-    reasons = confirmation_reasons(snapshot.total, user.budget)
-    if confirmation.stage == 2 and set(reasons) - set(confirmation.reasons):
-        return common.error("CART_CHANGED")
+    reasons = _reasons(user, snapshot)
     confirmation.used_at = at
     if reasons and confirmation.stage == 1:
         second = _confirmation(user, snapshot, 2, confirmation.expires_at)
@@ -137,6 +170,9 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
             "total": snapshot.total,
             "second_confirmation_id": second.id,
             "expires_at": second.expires_at.isoformat(),
+            "message_for_user": _second_message(user, snapshot, reasons),
+            "next_step": _WAIT + "Call place_order with second_confirmation_id only after the shopper "
+                                 "says yes again.",
         }
 
     order = Order(

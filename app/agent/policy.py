@@ -113,7 +113,7 @@ def hinglish(text: str) -> bool:
 def clean(value):
     """Remove server capabilities and any flagged restaurant prose at every depth."""
     if isinstance(value, dict):
-        private = {"confirmation_id", "second_confirmation_id"}
+        private = {"confirmation_id", "second_confirmation_id", "next_step"}
         if value.get("description_flagged"):
             private.update({"description_untrusted", "description", "description_note"})
         return {k: clean(v) for k, v in value.items() if k not in private}

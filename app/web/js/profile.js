@@ -27,6 +27,7 @@ function connection() {
   return h("section", {},
     h("h2", {}, "Order from another assistant"),
     h("p", {}, "Any assistant that speaks MCP can use the same tools and the same checks. Add this address, with your token as the bearer token."),
+    h("p", {}, "Before an order, Twiggy asks you for the yes in the assistant’s own app, where the AI can’t answer for you. An older app may not show that question. Then the AI passes your yes on, so read what it says it is ordering."),
     h("label", {}, "Address", h("input", { readonly: true, value: `${location.origin}/mcp` })),
     place, problem,
     h("div", { class: "actions" },
