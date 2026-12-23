@@ -18,7 +18,8 @@ INSTRUCTIONS = (
     "message_for_user, then end your turn and wait. Call place_order only after the user's next "
     "message says yes to that bill, never in the same turn as the preview. If a second "
     "confirmation is required, nothing is ordered yet: show why, end your turn, and wait for a new "
-    "yes before using its id."
+    "yes before using its id. If the answer has approve_at, nothing is ordered yet either: give the "
+    "user that link and wait."
 )
 
 
@@ -233,7 +234,16 @@ class SecondConfirmation(Model):
     next_step: str
 
 
-class Placed(RootModel[Order | SecondConfirmation]):
+class WaitingForYes(Model):
+    status: Literal["waiting_for_yes"]
+    total: int
+    approve_at: str
+    expires_at: str
+    message_for_user: str
+    next_step: str
+
+
+class Placed(RootModel[Order | SecondConfirmation | WaitingForYes]):
     model_config = ConfigDict(json_schema_extra={"type": "object"})
 
 
@@ -319,7 +329,8 @@ TOOLS = {
 
 
 def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict, *,
-              exclusions: frozenset[str] = frozenset()) -> dict:
+              exclusions: frozenset[str] = frozenset(), yes_page: str | None = None) -> dict:
+    """With `yes_page`, a bill comes with a link to it, and only the shopper can order there."""
     spec = TOOLS.get(name)
     if spec is None:
         return error("NOT_FOUND", "Unknown tool.")
@@ -341,7 +352,7 @@ def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict, 
         return error("INVALID_INPUT", f"{field}: expected {expected}.")
     try:
         with sessions.begin() as db:
-            db.info["exclusions"] = exclusions
+            db.info.update(exclusions=exclusions, yes_page=yes_page)
             data = spec.service(db, user_id, **inputs.model_dump())
             model = Refusal if "error" in data else spec.output
             return model.model_validate(data).model_dump(mode="json", exclude_none=model is Refusal)

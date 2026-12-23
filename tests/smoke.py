@@ -59,13 +59,18 @@ def main() -> None:
             failed.append(name)
 
     wait_until_up(base)
-    for path in ("/", "/break/", "/docs"):
+    for path in ("/", "/break/", "/docs", "/connect/", "/yes/"):
         status, headers, _ = fetch(base + path)
         check(f"{path} opens with its security headers", status == 200 and "Content-Security-Policy" in headers, status)
 
     ask = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-    status = fetch(f"{base}/mcp", ask)[0]
+    status, headers, _ = fetch(f"{base}/mcp", ask)
     check("/mcp refuses a visitor without a token", status == 401, status)
+    where = f"{base}/.well-known/oauth-protected-resource/mcp"
+    check("and says where an app can sign in", where in headers.get("WWW-Authenticate", ""), headers.get("WWW-Authenticate"))
+    guarded, server = (json.loads(fetch(url)[2]) for url in (where, f"{base}/.well-known/oauth-authorization-server"))
+    check("the sign-in address is this server's own", guarded["resource"] == f"{base}/mcp"
+          and guarded["authorization_servers"] == [server["issuer"]] == [base], (guarded, server))
     status, _, text = fetch(f"{base}/api/eval/token", PROFILE)
     if status != 200:
         sys.exit(f"No test token: {status} {text[:300]}")

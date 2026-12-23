@@ -41,6 +41,7 @@ def _confirmation(
     )
 
 
+VALID_FOR = timedelta(minutes=5)
 # Read by outside assistants, which hold the id themselves. One that isn't told to stop may go on.
 _WAIT = "Nothing is ordered yet. Show message_for_user, end your turn and wait. "
 
@@ -72,9 +73,21 @@ def preview_order(db: Session, user_id: int) -> dict:
     if snapshot.conflicts:
         return common.error(*next(iter(snapshot.conflicts.items())))
 
-    confirmation = _confirmation(user, snapshot, 1, at + timedelta(minutes=5))
+    confirmation = _confirmation(user, snapshot, 1, at + VALID_FOR)
     db.add(confirmation)
     db.flush()
+    page = db.info.get("yes_page")
+    return _shown(user, snapshot, confirmation) | (_yes_on(page, user, snapshot, confirmation) if page else {})
+
+
+def bill_behind(db: Session, user_id: int, confirmation_id: str) -> dict:
+    """The same bill again, for the page where the shopper says yes."""
+    user = common.load_user(db, user_id)
+    confirmation, snapshot, refusal = _behind(db, user, confirmation_id, common.now())
+    return refusal or _shown(user, snapshot, confirmation)
+
+
+def _shown(user: User, snapshot: CartSnapshot, confirmation: Confirmation) -> dict:
     unknown = unknown_allergens(user.allergens)
     return {
         "confirmation_id": confirmation.id,
@@ -97,14 +110,21 @@ def preview_order(db: Session, user_id: int) -> dict:
     }
 
 
+def _bought(db: Session, confirmation: Confirmation) -> Order | None:
+    """The order this bill led to, also when a second yes with its own id came in between."""
+    same_bill = select(Confirmation.id).where(
+        Confirmation.user_id == confirmation.user_id, Confirmation.cart_hash == confirmation.cart_hash)
+    return db.scalar(select(Order).where(
+        Order.user_id == confirmation.user_id, Order.confirmation_id.in_(same_bill)))
+
+
 def _already_used(db: Session, confirmation: Confirmation) -> dict:
     """Still a refusal, but it says what the first yes bought.
 
     An answer can get lost after the order is saved. A caller who only hears "already used" can't
     tell whether dinner is coming, and may well order it again.
     """
-    order = db.scalar(select(Order).where(
-        Order.user_id == confirmation.user_id, Order.confirmation_id == confirmation.id))
+    order = _bought(db, confirmation)
     if order is None:
         return common.error("CONFIRMATION_USED", common.MESSAGES["CONFIRMATION_USED"]
                             + " Nothing was ordered with it. Preview your cart again.")
@@ -147,6 +167,36 @@ def question_behind(db: Session, user_id: int, confirmation_id: str) -> str | No
     return write(user, snapshot, _reasons(user, snapshot))
 
 
+def _yes_on(page: str, user: User, snapshot: CartSnapshot, confirmation: Confirmation) -> dict:
+    """What an assistant is told when only our own page can take the yes. The page itself asks twice if needed."""
+    bill = (_first_message(user, snapshot, []) if confirmation.stage == 1
+            else _second_message(user, snapshot, confirmation.reasons))
+    return {
+        "message_for_user": f"{bill} To order it, open {page}{confirmation.id} and press yes there.",
+        "next_step": "Nothing is ordered yet. Only the shopper can say yes, on Twiggy's own page. Show "
+                     "message_for_user with its link, end your turn and wait. When they say it is done, call "
+                     "place_order with the same id to see their order.",
+    }
+
+
+def _wait_for_yes(db: Session, user: User, confirmation_id: str, page: str, at: datetime) -> dict:
+    """The caller is an assistant that can't show our question, so only our own page can take the yes."""
+    confirmation, snapshot, refusal = _behind(db, user, confirmation_id, at)
+    if refusal:
+        used = refusal["error"].get("order_id")
+        # The shopper has been to the page. Tell the assistant what their yes bought.
+        return track_order(db, user.id, used) if used else refusal
+    # The shopper starts reading now, so their five minutes start now.
+    confirmation.expires_at = at + VALID_FOR
+    return {
+        "status": "waiting_for_yes",
+        "total": snapshot.total,
+        "approve_at": page + confirmation.id,
+        "expires_at": confirmation.expires_at.isoformat(),
+        **_yes_on(page, user, snapshot, confirmation),
+    }
+
+
 def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -> dict:
     if not confirmation_id:
         return common.error("CONFIRMATION_REQUIRED")
@@ -154,6 +204,8 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
     # creation and cart clearing all commit in the same transaction.
     user = common.load_user(db, user_id, lock=True)
     at = common.now()
+    if page := db.info.get("yes_page"):
+        return _wait_for_yes(db, user, confirmation_id, page, at)
     confirmation, snapshot, refusal = _behind(db, user, confirmation_id, at)
     if refusal:
         return refusal

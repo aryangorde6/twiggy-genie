@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from app import auth
 from app.api.accounts import Shopper
+from app.connect import yes_page
 from app.models import Order
 from app.services import orders as order_service
 from app.tools import Add, Cart, Menu, Placed, Preview, Refusal, Results, Search, call_tool
@@ -33,7 +34,7 @@ STREAM_SECONDS = 240
 
 
 def _run(request: Request, uid: int, tool: str, **arguments):
-    result = call_tool(request.app.state.sessions, uid, tool, arguments)
+    result = call_tool(request.app.state.sessions, uid, tool, arguments, yes_page=yes_page(request))
     if "error" in result:
         return JSONResponse(result, status_code=_STATUS.get(result["error"]["code"], 409))
     return result
@@ -89,6 +90,13 @@ def clear(request: Request, uid: Shopper):
 @router.post("/orders/preview", response_model=Preview)
 def preview(request: Request, uid: Shopper):
     return _run(request, uid, "preview_order")
+
+
+@router.get("/orders/preview/{confirmation_id}", response_model=Preview)
+def bill(confirmation_id: str, request: Request, uid: Shopper):
+    with request.app.state.sessions() as db:
+        result = order_service.bill_behind(db, uid, confirmation_id)
+    return JSONResponse(result, status_code=409) if "error" in result else result
 
 
 @router.post("/orders", response_model=Placed)

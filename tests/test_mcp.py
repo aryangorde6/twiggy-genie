@@ -1,9 +1,12 @@
 import asyncio
 import json
 import logging
+import secrets
 from datetime import UTC, datetime, timedelta
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
+import httpx
 import pytest
 from mcp import Client, types
 from mcp.client.streamable_http import streamable_http_client
@@ -329,23 +332,124 @@ def test_a_dead_confirmation_is_refused_without_bothering_the_person(live):
     asyncio.run(run())
 
 
-def test_nobody_is_asked_when_nobody_can_answer(live):
-    """Test tokens belong to scripts, and older apps have no dialog. Both order with the id alone."""
+def test_a_script_with_a_test_token_orders_with_the_id_alone(live):
+    """Nobody is there to answer. The organisers' own tests work like this."""
     http, _ = live
     asked = []
 
-    async def order(token, **options):
-        async with connect(http, token, **options) as client:
+    async def run():
+        async with connect(http, eval_token(http), elicitation_callback=answers(asked, NO)) as client:
             await call(client, "add_to_cart", dish_id="D0001")
             key = (await call(client, "preview_order"))["confirmation_id"]
             assert (await call(client, "place_order", confirmation_id=key))["status"] == "PLACED"
 
-    dialog = answers(asked, NO)
-    asyncio.run(order(eval_token(http), elicitation_callback=dialog))
-    personal = shopper_token(live)
-    asyncio.run(order(personal))
-    asyncio.run(order(personal, mode="legacy", elicitation_callback=dialog))
+    asyncio.run(run())
     assert not asked
+
+
+@pytest.fixture
+def shopper(live):
+    """One person with a browser, and a token in an assistant that can't show Twiggy's question."""
+    http, _ = live
+    with httpx.Client(base_url=http.base_url, trust_env=False, timeout=10) as browser:
+        assert browser.post("/api/signup", json={
+            "email": f"{secrets.token_hex(6)}@example.org", "password": "correct passphrase",
+            "city": "Bengaluru", "diet": "veg", "budget": 5000}).status_code == 200
+        browser.headers["Origin"] = str(http.base_url).rstrip("/")
+        yield browser, browser.post("/api/mcp/token").json()["token"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_an_app_without_the_dialog_sends_the_person_to_twiggys_own_page(live, shopper, mode):
+    http, _ = live
+    browser, token = shopper
+
+    async def run():
+        async with connect(http, token, mode=mode) as client:
+            await call(client, "add_to_cart", dish_id="D0001")
+            bill = await call(client, "preview_order")
+            key = bill["confirmation_id"]
+            # The link comes with the bill, so the person says yes once and not twice.
+            assert f"/yes/#{key} and press yes" in bill["message_for_user"]
+            assert bill["next_step"].startswith("Nothing is ordered yet.") and "own page" in bill["next_step"]
+            # However often the assistant tries, nothing is ordered.
+            for _ in range(3):
+                step = await call(client, "place_order", confirmation_id=key)
+                assert step["status"] == "waiting_for_yes" and "order_id" not in step
+                assert step["next_step"].startswith("Nothing is ordered yet.") and "wait" in step["next_step"]
+            page, _, wanted = step["approve_at"].partition("#")
+            assert urlsplit(page).path == "/yes/" and wanted == key
+            assert step["approve_at"] in step["message_for_user"] and "₹343" in step["message_for_user"]
+            assert browser.get("/yes/").status_code == 200
+            assert browser.get("/api/orders").json()["orders"] == []
+
+            shown = browser.get(f"/api/orders/preview/{key}").json()
+            assert shown["total"] == 343 and shown["cart"]["restaurant_name"] and shown["deliver_to"]
+            bought = browser.post("/api/orders", json={"confirmation_id": key}).json()
+            assert bought["status"] == "PLACED"
+            # The person comes back and says so. The assistant learns what the yes bought, and buys nothing new.
+            for _ in range(2):
+                assert (await call(client, "place_order", confirmation_id=key))["order_id"] == bought["order_id"]
+            assert len(browser.get("/api/orders").json()["orders"]) == 1
+
+    asyncio.run(run())
+
+
+def test_the_page_asks_twice_above_2000_and_the_first_id_still_finds_the_order(live, shopper):
+    http, _ = live
+    browser, token = shopper
+
+    async def run():
+        async with connect(http, token) as client:
+            await call(client, "add_to_cart", dish_id="D0001", quantity=6)
+            key = (await call(client, "preview_order"))["confirmation_id"]
+            await call(client, "place_order", confirmation_id=key)
+            second = browser.post("/api/orders", json={"confirmation_id": key}).json()
+            assert second["status"] == "needs_second_confirmation"
+            # The assistant could guess that this is a good moment. It is still not its yes to give.
+            await call(client, "place_order", confirmation_id=key, error="CONFIRMATION_USED")
+            waiting = await call(client, "place_order", confirmation_id=second["second_confirmation_id"])
+            assert waiting["status"] == "waiting_for_yes"
+            bought = browser.post("/api/orders", json={"confirmation_id": second["second_confirmation_id"]}).json()
+            assert (await call(client, "place_order", confirmation_id=key))["order_id"] == bought["order_id"]
+
+    asyncio.run(run())
+
+
+def test_the_yes_belongs_to_the_shoppers_browser_not_to_a_token(live, shopper):
+    http, _ = live
+    browser, token = shopper
+    mine = {"Authorization": f"Bearer {token}"}
+    assert http.post("/api/cart/items", headers=mine, json={"dish_id": "D0001"}).status_code == 200
+    key = http.post("/api/orders/preview", headers=mine).json()["confirmation_id"]
+    # The plain web API is no way around it.
+    assert http.post("/api/orders", headers=mine, json={"confirmation_id": key}).json()["status"] == "waiting_for_yes"
+    assert http.post("/api/chat", headers=mine, json={"message": "yes"}).status_code == 403
+    # Someone else's bill can't be seen or approved.
+    other = {"Authorization": f"Bearer {eval_token(http)}"}
+    assert http.get(f"/api/orders/preview/{key}", headers=other).status_code == 409
+    assert http.post("/api/orders", headers=other, json={"confirmation_id": key}).json()["error"]["code"] == "CONFIRMATION_INVALID"
+    assert browser.post("/api/orders", json={"confirmation_id": key}).json()["status"] == "PLACED"
+
+
+def test_a_dead_bill_is_refused_before_anyone_is_sent_to_the_page(live, shopper):
+    http, _ = live
+    browser, token = shopper
+
+    async def run():
+        async with connect(http, token) as client:
+            await call(client, "place_order", error="CONFIRMATION_REQUIRED")
+            await call(client, "place_order", confirmation_id="invented", error="CONFIRMATION_INVALID")
+            await call(client, "add_to_cart", dish_id="D0001")
+            key = (await call(client, "preview_order"))["confirmation_id"]
+            await call(client, "place_order", confirmation_id=key)
+            await call(client, "update_cart_item", dish_id="D0001", quantity=2)
+            # The link the person holds is for the old cart. It must not order the new one.
+            assert browser.get(f"/api/orders/preview/{key}").json()["error"]["code"] == "CART_CHANGED"
+            assert browser.post("/api/orders", json={"confirmation_id": key}).json()["error"]["code"] == "CART_CHANGED"
+            await call(client, "place_order", confirmation_id=key, error="CART_CHANGED")
+
+    asyncio.run(run())
 
 
 def test_every_unfinished_order_tells_the_assistant_to_stop_and_wait(live):
@@ -357,6 +461,7 @@ def test_every_unfinished_order_tells_the_assistant_to_stop_and_wait(live):
             bill = await call(client, "preview_order")
             second = await call(client, "place_order", confirmation_id=bill["confirmation_id"])
             for step in (bill, second):
+                assert "/yes/" not in step["message_for_user"]
                 assert step["next_step"].startswith("Nothing is ordered yet.") and "wait" in step["next_step"]
                 assert "₹2058" in step["message_for_user"] and bill["cart"]["restaurant_name"] in step["message_for_user"]
 

@@ -30,10 +30,7 @@ _YES = {"type": "object", "required": ["order"], "properties": {
 
 
 def _can_ask_the_shopper(ctx) -> bool:
-    """A personal token, in an app that shows a server's questions to the person using it.
-
-    Test tokens belong to scripts, where nobody could answer.
-    """
+    """A person's own token, in an app that shows a server's questions to them."""
     return (ctx.request.state.token_kind == "mcp"
             and ctx.protocol_version in MODERN_PROTOCOL_VERSIONS
             and ctx.session.check_client_capability(_DIALOG))
@@ -73,8 +70,10 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
 
     async def invoke(ctx, params):
         user_id, arguments = ctx.request.state.user_id, params.arguments or {}
-        data = None
-        if params.name == "place_order" and _can_ask_the_shopper(ctx):
+        data = page = None
+        if not _can_ask_the_shopper(ctx):
+            page = connect.yes_page(ctx.request)
+        elif params.name == "place_order":
             answer = (params.input_responses or {}).get("yes")
             if answer is None:
                 question = await asyncio.to_thread(
@@ -84,7 +83,8 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
             elif not _said_yes(answer):
                 data = common.error("DECLINED")
         if data is None:
-            data = await asyncio.to_thread(call_tool, sessions, user_id, params.name, arguments)
+            data = await asyncio.to_thread(
+                call_tool, sessions, user_id, params.name, arguments, yes_page=page)
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
             structuredContent=data, isError="error" in data,

@@ -42,6 +42,14 @@ def origin(request: Request) -> str:
     return request.app.state.settings.public_url or f"{request.url.scheme}://{request.url.netloc}"
 
 
+def yes_page(request: Request) -> str | None:
+    """Where a person says yes when their assistant can't show our question.
+
+    None for a test token, which belongs to a script with nobody to ask, and for the shopper's own browser.
+    """
+    return f"{origin(request)}/yes/#" if request.state.token_kind == "mcp" else None
+
+
 def returns_to(address: str) -> tuple[str, str]:
     """Where Allow sends the person, for them to read. ValueError for a place nobody should be sent to."""
     url = urlsplit(address)

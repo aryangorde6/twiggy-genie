@@ -50,6 +50,9 @@ class ChatResponse(StreamingResponse):
 
 @router.post("/chat")
 def chat(body: ChatRequest, request: Request, uid: Shopper):
+    if request.state.token_kind == "mcp":
+        # A "yes" typed here orders. It has to come from the shopper's own browser, not from whoever holds a token.
+        raise HTTPException(403, "Chat with Genie on the page. A personal token is for /mcp.")
     state = request.app.state
     try:
         turn = store.begin_turn(

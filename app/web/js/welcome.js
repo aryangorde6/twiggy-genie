@@ -1,4 +1,4 @@
-import { setUpAccount, signUp } from "./account.js";
+import { accountForms, signUp } from "./account.js";
 import { send } from "./chat.js";
 import { ASHA, playDemo } from "./demo.js";
 import { ALLERGENS, DIETS, h } from "./dom.js";
@@ -45,7 +45,7 @@ export function setUpWelcome(onSignedIn) {
   setUpWish(onSignedIn);
   showExample(document.getElementById("example"));
   document.getElementById("endpoint").textContent = `${location.origin}/mcp`;
-  setUpAccount(onSignedIn);
+  document.getElementById("account").append(...accountForms(onSignedIn).flat());
 
   const watch = document.getElementById("watch");
   const problem = document.getElementById("watch-problem");

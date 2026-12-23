@@ -56,7 +56,7 @@ export function dishCards(found, shown) {
 }
 
 // The only yellow button on the site is the one that spends money.
-export function previewCard(preview, { onYes, onChange }, profile = state.profile) {
+export function previewCard(preview, { onYes, onChange, no = "Change something" }, profile = state.profile) {
   const second = preview.status === "needs_second_confirmation";
   const { checks, cart } = preview;
   const problem = h("p", { class: "problem", role: "alert", hidden: true });
@@ -64,7 +64,7 @@ export function previewCard(preview, { onYes, onChange }, profile = state.profil
   // A double click on "Review order" must not land on the yes that appears under it.
   yes.disabled = true;
   setTimeout(() => { yes.disabled = false; }, SETTLE_MS);
-  const change = h("button", { type: "button", onclick: onChange }, "Change something");
+  const change = h("button", { type: "button", onclick: onChange }, no);
   const actions = h("div", { class: "actions" }, yes, change);
   yes.addEventListener("click", async () => {
     yes.disabled = true;

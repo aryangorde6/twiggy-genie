@@ -130,14 +130,16 @@ def _shopper(request: Request, _: Annotated[object, Depends(_bearer)]) -> int:
     header = request.headers.get("authorization")
     with request.app.state.sessions.begin() as db:
         if header is None:
+            request.state.token_kind = "web"
             return cookie_user(request, db)
         # A browser never sends a bearer token on its own, so no Origin check is needed.
         scheme, _, token = header.partition(" ")
-        uid = (auth.token_owner(db, token.strip(), ("mcp", "eval"))
-               if scheme.casefold() == "bearer" else None)
-    if uid is None:
-        raise HTTPException(401, "Invalid token.", headers={"WWW-Authenticate": "Bearer"})
-    return uid
+        found = (auth.valid_token(db, token.strip(), ("mcp", "eval"))
+                 if scheme.casefold() == "bearer" else None)
+        if found is None:
+            raise HTTPException(401, "Invalid token.", headers={"WWW-Authenticate": "Bearer"})
+        request.state.token_kind = found.kind
+        return found.user_id
 
 
 Shopper = Annotated[int, Depends(_shopper)]

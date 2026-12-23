@@ -380,6 +380,7 @@ pre { padding: .875rem; border-radius: var(--radius); background: var(--ink); co
 .allow { max-width: 36rem; }
 #ask { display: grid; gap: 1.125rem; justify-items: start; }
 #ask h1:focus { outline: none; }
+#ask :is(.bill, .account) { width: 100%; }
 .terms { display: grid; gap: .625rem; }
 .terms li { display: flex; gap: .625rem; }
 .terms .icon { margin-top: .1875rem; color: var(--safe); }

@@ -119,7 +119,11 @@ sequenceDiagram
 - **An id that couldn't order anything is refused first**, so nobody is asked about a dead bill.
 - **Nothing is kept between the two calls.** The same id is checked again from the start, so any server instance can finish it.
 
-It needs a personal token and an app that supports it. Test tokens skip the question, because a script has nobody to ask. For an older app the yes still passes through the assistant: the answers of `preview_order` and `place_order` say that nothing is ordered yet and that it must stop and wait. That lowers the risk. It doesn't remove it, and it is the first of the [known limits](#known-limits).
+**Many apps can't show such a question.** For them `place_order` answers `waiting_for_yes` with a link to Twiggy's own page. The shopper opens it in their browser, sees the bill and presses yes. The page uses the shopper's own log-in, which the assistant doesn't have, so knowing the link is worth nothing to it. Once they have pressed yes, the same call returns the order it led to, so the assistant can say so and can't order twice.
+
+The bill's id stands after the `#` in the link. Browsers don't send that part, so it never appears in a log.
+
+A personal token can't get around this through the web API either: `POST /api/orders` gives the same link, and Genie's chat, where a typed yes orders, doesn't accept such tokens. Only test tokens skip the question, because a script has nobody to ask.
 
 ## How an app connects
 
@@ -290,7 +294,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 
 ## Known limits
 
-- **An older assistant app can say yes for you.** If it can't show the server's question, the server has only the assistant's word that you agreed. Diet, allergies, the address and the price on the bill are still enforced.
+- **An app that shows our question is trusted to pass on the real answer.** The model can't answer it, but a dishonest app could. It would still be held to the diet, the allergies, the address and the price on the bill, and it can be disconnected under Profile.
 - **A chat waits after a crash.** If the server dies in the middle of an answer, that chat accepts the next message only after 90 seconds. Orders and carts are not affected, and a new chat works at once.
 - **Voice has been checked in Chrome only.** The rest of the page has been used in Chrome and Firefox. Nobody has tried Safari yet.
 - **It is one small server.** Up to 200 people can wait for Genie's answer at the same moment before a new visitor has to wait too. It has been tried with 100.
@@ -310,7 +314,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/mcp_server.py` | The MCP server and its token check |
 | `app/connect.py`, `app/api/connect.py` | Letting an assistant's app in: registering, the Allow page, tokens and disconnecting |
 | `app/guardrails.py` | Diet, allergy, money, opening and hidden-instruction rules |
-| `app/services/orders.py` | Preview, confirmation, placing, tracking and cancelling |
+| `app/services/orders.py` | Preview, confirmation, waiting for the shopper's yes, placing, tracking and cancelling |
 | `app/services/search.py`, `app/services/phrases.py` | Search, and reading a whole sentence such as "no nuts, under 300" |
 | `app/hindi.py` | Hindi script to the Latin spellings the rules know |
 | `app/agent/loop.py` | Genie's loop |

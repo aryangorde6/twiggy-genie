@@ -49,7 +49,7 @@ function connection() {
     h("p", {}, "Add this address where your assistant’s app lists its connectors or MCP servers. It brings you here to press Allow, and then orders with the same tools and the same checks."),
     copyable("Address", `${location.origin}/mcp`),
     h("h3", {}, "Connected apps"), apps,
-    h("p", {}, "Before an order, Twiggy asks you for the yes in the assistant’s own app, where the AI can’t answer for you. An older app may not show that question. Then the AI passes your yes on, so read what it says it is ordering."),
+    h("p", {}, "The assistant can fill your cart, but it can’t say yes for you. Twiggy shows you the bill itself, in the app or on a page that the assistant links to."),
     problem,
     h("details", {},
       h("summary", {}, "My app asks for a token instead"),

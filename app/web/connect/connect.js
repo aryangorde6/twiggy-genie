@@ -1,11 +1,10 @@
 // The page where a person lets an assistant's app order for them, or doesn't.
-import { setUpAccount } from "/js/account.js";
+import { accountForms } from "/js/account.js";
 import { api } from "/js/api.js";
 import { h, icon } from "/js/dom.js";
 import { genie } from "/js/genie.js";
 
 const page = document.getElementById("ask");
-const account = document.getElementById("account");
 const query = Object.fromEntries(new URLSearchParams(location.search));
 
 // The app picks its own name, so the place it sends people back to is what deserves a look.
@@ -25,12 +24,10 @@ function show(mood, title, ...rest) {
 }
 
 function broken(message = "This link is broken. Go back to the app and connect again.") {
-  account.hidden = true;
   show("no", "That didn’t work", h("p", {}, message), h("p", {}, h("a", { href: "/" }, "Order on Twiggy instead")));
 }
 
 function ask(app, profile) {
-  account.hidden = true;
   const problem = h("p", { class: "problem", role: "alert", hidden: true });
   const answer = (allow) => async () => {
     buttons.forEach((button) => { button.disabled = true; });
@@ -77,10 +74,8 @@ async function start() {
     ask(app, await api("/profile"));
   } catch (error) {
     if (error.status !== 401) return broken(error.message);
-    show("idle", `${app.app} wants to order for you`, h("p", {}, "Log in to Twiggy first. Then you decide."));
-    account.hidden = false;
+    show("idle", `${app.app} wants to order for you`, h("p", {}, "Log in to Twiggy first. Then you decide."), h("div", { class: "account" }, accountForms(start)));
   }
 }
 
-setUpAccount(start);
 start();
