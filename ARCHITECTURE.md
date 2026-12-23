@@ -126,6 +126,16 @@ The bill's id stands after the `#` in the link. Browsers don't send that part wh
 
 A personal token can't get around this through the web API either: `POST /api/orders` gives the same link, and Genie's chat, where a typed yes orders, doesn't accept such tokens. Only test tokens skip the question, because a script has nobody to ask.
 
+### Cards in the assistant's chat
+
+Some apps can show a page from the server inside the chat (MCP Apps, `io.modelcontextprotocol/ui`). Five tools point to one such page, `ui://twiggy/card.html`: search, bill, order, tracking and cancelling. The app reads the page once, puts it in a closed frame and hands it each answer. An app that doesn't know the standard ignores the pointer, so the text of every answer has to be complete without a card.
+
+- **The frame may load nothing**, so `app/card.py` writes scripts and style into one file. The drawing code is the website's own (`js/draw.js`). It knows nothing about requests or pages, so both can use it.
+- **The card can't order.** It can ask the app to call a tool, but that call looks exactly like one by the model. So the card only ever reads (`track_order`), and its yellow button opens Twiggy's own page. A test reads the card for any other call.
+- **"Add" writes a sentence into the chat**, with the dish's id and not its name. That sentence counts as the shopper's own words, and a name comes from a restaurant.
+- **The link behind the button** travels in the answer's `_meta`, which is meant for the app. It is the link that also stands in the message, and it is worth nothing without the shopper's log-in.
+- **When an app refuses** to open a link or to write in the chat, the card says what to do by hand.
+
 ## How an app connects
 
 People don't have tokens, and some assistant apps have nowhere to paste one. So Twiggy is also its own sign-in server (OAuth 2.1, as the MCP specification describes it), and the address is all an app needs.
@@ -320,7 +330,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | A strict yes ("ok" isn't one) | No order by accident | Some people have to confirm twice |
 | A second yes over budget, not only above ₹2,000 | Budget traps fail even for an outside assistant that never read the budget | One more step for people who overspend on purpose |
 | The order stage is computed from the clock | No worker to run or restart, and it survives the server sleeping | It is a simulation. A real kitchen would send events |
-| `/mcp` keeps no session | Any server instance can answer any request | The server can't push updates to an outside assistant, which has to call `track_order` |
+| `/mcp` keeps no session | Any server instance can answer any request | The server can't push updates to an outside assistant, which has to call `track_order`. A card does that every 30 seconds |
 | One lock per shopper for every change | No double orders and no lost cart edits | One person's simultaneous changes wait for each other |
 | `is_open` closes a restaurant, listed hours don't | Matches the dataset's own rule. The hours aren't sent to assistants either, because a model that saw them turned people away at night | A dish can be ordered at 3 AM. `ENFORCE_OPEN_HOURS` changes that |
 | A page without a framework or build step | Small, nothing to compile, easy to lock down | More code by hand than with a component library |
@@ -329,6 +339,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 
 - **An app that shows our question is trusted to pass on the real answer.** The model can't answer it, but a dishonest app could. It would still be held to the diet, the allergies, the address and the price on the bill, and it can be disconnected under Profile.
 - **A chat waits after a crash.** If the server dies in the middle of an answer, that chat accepts the next message only after 90 seconds. Orders and carts are not affected, and a new chat works at once.
+- **The cards have not been seen in a real assistant app**, only in a stand-in that follows the standard. Each app decides what it shows and what it lets a card do.
 - **Voice has been checked in Chrome only.** The rest of the page has been used in Chrome and Firefox. Nobody has tried Safari yet.
 - **It is one small server.** Up to 200 people can wait for Genie's answer at the same moment before a new visitor has to wait too. It has been tried with 100.
 - **Whoever has a group's link can join** until the host opens the bill, up to twelve people. The host sees every name and can remove anyone, and the limit for each friend caps the damage.
@@ -347,6 +358,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 |---|---|
 | `app/tools.py` | The twelve tools: schemas, descriptions and the one function that runs them |
 | `app/mcp_server.py` | The MCP server and its token check |
+| `app/card.py`, `app/web/card/` | The card an assistant's app can show in its chat. `app/web/js/draw.js` draws dishes, bills and orders for the card and the website |
 | `app/connect.py`, `app/api/connect.py` | Letting an assistant's app in: registering, the Allow page, tokens and disconnecting |
 | `app/guardrails.py` | Diet, allergy, money, opening and hidden-instruction rules |
 | `app/services/orders.py` | Preview, confirmation, waiting for the shopper's yes, placing, tracking and cancelling |

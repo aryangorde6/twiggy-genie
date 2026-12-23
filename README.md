@@ -129,6 +129,14 @@ An outside assistant has to get a bill first, and the bill's id works once, for 
 
 This exists because of a test. Two outside models were each given only the `/mcp` address and a shopper's sentence. One of them ordered ₹4,090 of food in a single turn: it made the bill, sent the id, and sent the second id too, with nobody saying yes.
 
+### Cards in the chat
+
+![Three cards: dishes with pictures, prices and Add buttons, a checked bill with a button that opens it, and an order on its way.](docs/cards.png)
+
+Some assistant apps can show a server's own cards (the MCP Apps standard). There, dishes, the bill and the order appear as in the picture, in the app's own colours. "Add" writes a sentence into your chat, and an order that is on its way updates itself every 30 seconds. Every other app gets the same answers as text.
+
+**A card can't order either.** The server can't tell a click in a card from a call by the AI, so the yellow button only opens the bill on Twiggy's own page. The picture shows real answers in a small stand-in for such an app, made for testing. No real assistant app has shown the cards yet.
+
 ### Tools
 
 | Tool | What it does |
@@ -207,7 +215,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 |---|---|---|---|
 | M1 | Accounts and profile | Built, with a list of the apps you let in | `/`, `app/api/accounts.py` |
 | M2 | Commerce API | Built | `/docs`, `app/services/` |
-| M3 | MCP server | Built. An app connects with the address alone, or with a token | `/mcp`, `app/mcp_server.py`, `app/connect.py` |
+| M3 | MCP server | Built. An app connects with the address alone, or with a token, and can show [cards](#cards-in-the-chat) | `/mcp`, `app/mcp_server.py`, `app/connect.py`, `app/card.py` |
 | M4 | Genie | Built. The live link runs it with Amazon Ergo 1.0 | `/`, `app/agent/` |
 | M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py`, [Proof](#proof) |
 | M6 | Evals | Runner built. No results yet | [Evals](#evals) |
@@ -262,6 +270,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Genie, the dish pictures and the layout | Drawn in code, then looked at on every screen at three sizes. Tests check the front page's dishes, rules and numbers against the dataset, the server's own rules and the saved proof |
 | The two proofs and their referee | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
 | Group orders | Tests written first, then 33 rules broken one at a time to see that a test notices. Random groups against a referee that reads only the dataset. Eight friends changing their minds while the host orders |
+| Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. 14 rules broken one at a time to see that a test notices |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
 
 **Where the AI was wrong, and what caught it**
@@ -277,6 +286,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - When an answer got lost after an order was saved, a second try only heard "already used". Killing the server while people ordered found it: 33 of 120 were left not knowing whether dinner was coming, and an assistant in that spot may well order again. The refusal now names the order, and the same run leaves nobody guessing.
 - "Hi, something spicy under 300" found nothing, because the search took "hi" for a dish nobody sells. Watching the "Watch one order" demo stumble over "Oh, right" found it. 61 of 204 requests with everyday small talk around them gave a different answer from the plain request. Now none does.
 - The architecture page said a bill's id never appears in a log. The page that opens the bill sends the id to the server, whose own log then had it. Planning the links for group orders found it. The log now leaves such secrets out, and a test reads what the server prints.
+- On a phone every bill arrived with its dishes out of sight. The chat jumped to the end of each answer, so people saw the total and the yes button but not what they were buying. All tests passed. Looking at every screen at phone size found it. A long answer now starts at its first line, and a bill at its first dish.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

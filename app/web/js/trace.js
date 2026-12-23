@@ -1,5 +1,6 @@
 // One readable line per tool call, with the exact request and answer underneath.
 import { DIETS, allergenName, h, icon, list, onPhone, plural, rupees } from "./dom.js";
+import { leftOut } from "./draw.js";
 
 const cartLine = (cart) => (cart.items.length
   ? `${plural(cart.items.reduce((sum, item) => sum + item.quantity, 0), "item")}, ${rupees(cart.total)}` : "Empty");
@@ -9,11 +10,8 @@ const profileLine = (profile) => [
 ].join(", ");
 
 function searchLine(found) {
-  const { ALLERGEN_CONFLICT: allergens, DIET_CONFLICT: diet, RESTAURANT_CLOSED: closed } = found.excluded;
-  const left = [allergens && `${allergens} with your allergens`, diet && `${diet} outside your diet`,
-    closed && `${closed} at closed restaurants`].filter(Boolean);
   const places = found.restaurants.length ? `${plural(found.restaurants.length, "place")} found.` : "Nothing fits.";
-  return left.length ? `${places} Dishes left out: ${list(left)}.` : places;
+  return `${places} ${leftOut(found.excluded)}`;
 }
 
 // Tool name: [what Genie did, what came back].

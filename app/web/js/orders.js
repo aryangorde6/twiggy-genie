@@ -1,42 +1,11 @@
 // Live orders. The server pushes each change, and every card showing that order updates in place.
 import { api } from "./api.js";
-import { itemLines } from "./cards.js";
-import { clock, h, svg } from "./dom.js";
+import { h } from "./dom.js";
+import { isFinal, orderBody } from "./draw.js";
 
-const STAGES = {
-  PLACED: "Placed", ACCEPTED: "Accepted", PREPARING: "Preparing", OUT_FOR_DELIVERY: "Out for delivery", DELIVERED: "Delivered",
-};
-export const HEADLINES = {
-  PLACED: "Order placed", ACCEPTED: "The restaurant has your order", PREPARING: "Your food is being made",
-  OUT_FOR_DELIVERY: "On its way to you", DELIVERED: "Delivered", CANCELLED: "Cancelled",
-};
-const NAMES = Object.keys(STAGES);
-const isFinal = (order) => order.status === "DELIVERED" || order.status === "CANCELLED";
 const streams = new Map();
-// Where the scooter was last drawn, so that a new status moves it instead of making it jump.
-const reached = new Map();
-
-export function road(order, times) {
-  const now = NAMES.indexOf(order.status);
-  const rider = h("span", { class: "rider" });
-  rider.append(svg("svg", { viewBox: "0 0 48 34", "aria-hidden": "true" },
-    svg("path", { class: "box", d: "M3 4h13a2 2 0 0 1 2 2v11H3z" }), svg("path", { class: "frame", d: "M5 24h4a7 7 0 0 1 13 0h7l5-13h-5M34 11l6 13M20 18h10" }),
-    svg("circle", { cx: 15, cy: 27, r: 5 }), svg("circle", { cx: 39, cy: 27, r: 5 })));
-  const place = `${(now / (NAMES.length - 1)) * 100}%`;
-  const before = reached.get(order.order_id) ?? place;
-  reached.set(order.order_id, place);
-  rider.style.left = place;
-  if (before !== place && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    rider.animate({ left: [before, place] }, { duration: 900, easing: "cubic-bezier(.3, .7, .2, 1)" });
-  }
-  return h("div", { class: "road" }, h("div", { class: "lane", "aria-hidden": "true" }, rider),
-    h("ol", { class: "stages" }, Object.entries(STAGES).map(([status, name]) =>
-      h("li", { class: times[status] && "done", "aria-current": status === order.status && "step" },
-        name, times[status] && h("time", { datetime: times[status] }, clock(times[status]))))));
-}
 
 function contents(order) {
-  const times = Object.fromEntries(order.history.map((step) => [step.status, step.at]));
   const problem = h("p", { class: "problem", role: "alert", hidden: true });
   const cancel = order.can_cancel && h("button", { type: "button" }, "Cancel order");
   if (cancel) {
@@ -50,13 +19,7 @@ function contents(order) {
       }
     });
   }
-  return [
-    h("div", { class: "headline" }, h("h3", { role: "status" }, HEADLINES[order.status]),
-      !isFinal(order) && h("p", { class: "left" }, h("b", {}, String(order.minutes_left)), ` ${order.minutes_left === 1 ? "minute" : "minutes"} left`)),
-    h("p", {}, `${order.restaurant_name}, to ${order.deliver_to}`),
-    order.status !== "CANCELLED" && road(order, times),
-    itemLines(order.items, order.total), problem, cancel,
-  ];
+  return [...orderBody(order), problem, cancel];
 }
 
 function show(order) {

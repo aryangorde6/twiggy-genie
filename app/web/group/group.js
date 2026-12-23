@@ -2,9 +2,9 @@
 // The link's secret stands after the #, so it is never part of a page address in a log.
 import { api } from "/js/api.js";
 import { allergenName, foodMark, h, icon, list, plural, rupees } from "/js/dom.js";
+import { HEADLINES, road } from "/js/draw.js";
 import { allergenPills, dietPills, onSubmit } from "/js/fields.js";
 import { genie } from "/js/genie.js";
-import { HEADLINES, road } from "/js/orders.js";
 import { dishPicture } from "/js/plates.js";
 
 const CHECK_MS = 4000;

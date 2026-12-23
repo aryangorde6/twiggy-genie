@@ -312,6 +312,12 @@ class Tool:
     def destructive(self) -> bool:
         return self.service in {orders.place_order, orders.cancel_order, cart.clear_cart}
 
+    @property
+    def has_card(self) -> bool:
+        """Answers a person wants to look at, not only read about."""
+        return self.service in {search.search_restaurants, orders.preview_order, orders.place_order,
+                                orders.track_order, orders.cancel_order}
+
 
 TOOLS = {
     spec.service.__name__: spec for spec in (

@@ -1,0 +1,76 @@
+/* The app's own colours and typeface where it gives them, so the card looks at home. Yellow is still only the yes. */
+:root {
+  color-scheme: light dark;
+  --ink: var(--color-text-primary, light-dark(#270a2a, #f7edf6));
+  --muted: var(--color-text-secondary, light-dark(#69566a, #c3adc3));
+  --line: var(--color-border-secondary, light-dark(#e2d4df, #55405a));
+  --surface: var(--color-background-primary, light-dark(#fff, #22121f));
+  --brand: light-dark(#4a0f4e, #f3c5f0);
+  --safe: light-dark(#17692f, #7fd694);
+  --stop: light-dark(#b0201a, #ff9c93);
+  --warn: light-dark(#7a4a00, #ffcf7a);
+  --gold: #ffb81c;
+}
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 .9375rem/1.45 var(--font-sans, system-ui, "Segoe UI", Roboto, sans-serif); }
+#card { display: grid; gap: .75rem; padding: 1rem; }
+h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h3 { font-size: 1rem; font-weight: 700; }
+button { min-height: 2.75rem; padding: .375rem 1rem; border: 1.5px solid var(--line); border-radius: 99px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+button.yes { border-color: var(--gold); background: var(--gold); color: #270a2a; font-weight: 700; }
+button.link { justify-self: start; min-height: 0; padding: .25rem 0; border: 0; color: var(--brand); text-decoration: underline; text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.icon { flex: none; width: 1.125rem; height: 1.125rem; margin-top: .0625rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.price, table, .left { font-variant-numeric: tabular-nums; }
+.quiet { display: flex; gap: .5rem; color: var(--muted); font-size: .875rem; }
+.problem, .refused { color: var(--stop); }
+.refused { display: flex; gap: .5rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.actions .yes { flex: 1 1 12rem; }
+
+.dishes li { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto auto; gap: .125rem .875rem; align-items: center; padding: .625rem 0; border-top: 1px solid var(--line); }
+.dishes li:first-child { padding-top: 0; border-top: 0; }
+.dishes h3 { display: flex; gap: .4375rem; align-items: baseline; }
+.dishes p:not(.problem) { color: var(--muted); font-size: .875rem; line-height: 1.35; }
+.dishes button { border-color: var(--brand); color: var(--brand); }
+.plate { display: block; width: 100%; overflow: visible; }
+.price { font-weight: 700; }
+.foodmark { flex: none; align-self: center; width: .9375rem; height: .9375rem; fill: currentColor; color: light-dark(#1b7a3d, #6fcf8b); }
+.foodmark rect { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.foodmark.egg { color: light-dark(#a36a00, #f0b952); }
+.foodmark.nonveg { color: light-dark(#8f3216, #f0997c); }
+
+.lines { width: 100%; border-collapse: collapse; }
+.lines :is(td, th) { padding: .1875rem 0; text-align: left; vertical-align: top; font-weight: 400; }
+.lines td:first-child { width: 2rem; color: var(--muted); }
+.lines td:last-child { text-align: right; }
+.lines .who > * { padding-top: .625rem; font-weight: 700; }
+.lines tfoot :is(th, td) { padding-top: .5rem; border-top: 1.5px dashed var(--line); font-weight: 700; vertical-align: baseline; }
+.lines tfoot td:last-child { font-size: 1.375rem; line-height: 1; }
+.checks { display: grid; gap: .25rem; }
+.checks li { display: flex; gap: .5rem; color: var(--safe); font-weight: 500; }
+.checks .warn { color: var(--warn); }
+
+.headline { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; }
+.left b { font-size: 1.375rem; line-height: 1; color: var(--brand); }
+.road { display: grid; gap: .5rem; }
+.lane { position: relative; height: 2.25rem; margin: 0 10%; border-bottom: 4px dotted var(--line); }
+.rider { position: absolute; bottom: -4px; width: 2.75rem; margin-left: -1.375rem; }
+.rider svg { display: block; width: 100%; overflow: visible; }
+.rider .box { fill: var(--gold); }
+.rider .frame { fill: none; stroke: var(--brand); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.rider circle { fill: var(--surface); stroke: var(--ink); stroke-width: 3.5; }
+.stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); font-size: .75rem; line-height: 1.25; text-align: center; color: var(--muted); }
+.stages time { display: block; }
+.stages .done { color: var(--ink); }
+.stages [aria-current] { font-weight: 700; color: var(--brand); }
+
+@media (max-width: 28rem) {
+  .dishes li { grid-template-columns: 3.25rem minmax(0, 1fr) auto; }
+  .dishes .served { grid-row: span 2; align-self: start; }
+  .dishes li > div { grid-column: 2 / -1; }
+  .dishes .price { grid-column: 2; }
+}

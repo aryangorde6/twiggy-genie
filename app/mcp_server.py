@@ -3,16 +3,18 @@ import json
 from urllib.parse import urlsplit
 
 from mcp import types
+from mcp.server.apps import APP_MIME_TYPE
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.shared.exceptions import MCPError
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from app import connect
+from app import card, connect
 from app.auth import valid_token
 from app.config import Settings
 from app.services import common, orders
@@ -27,6 +29,8 @@ _DIALOG = types.ClientCapabilities(
     elicitation=types.ElicitationCapability(form=types.FormElicitationCapability()))
 _YES = {"type": "object", "required": ["order"], "properties": {
     "order": {"type": "boolean", "title": "Yes, place this order"}}}
+# Apps that can show cards read this. Others ignore it. The second key is for apps from before it was settled.
+_CARD = {"ui": {"resourceUri": card.ADDRESS}, "ui/resourceUri": card.ADDRESS}
 
 
 def _can_ask_the_shopper(ctx) -> bool:
@@ -61,6 +65,7 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
                 readOnlyHint=spec.read_only, destructiveHint=spec.destructive, openWorldHint=False,
             ),
             inputSchema=spec.inputs.model_json_schema(), outputSchema=spec.output.model_json_schema(),
+            _meta=_CARD if spec.has_card else None,
         )
         for name, spec in TOOLS.items()
     }
@@ -85,14 +90,35 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
         if data is None:
             data = await asyncio.to_thread(
                 call_tool, sessions, user_id, params.name, arguments, yes_page=page)
+        # For the card only: the button that opens the bill. The assistant has the same link in the message.
+        bill = data.get("confirmation_id")
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
             structuredContent=data, isError="error" in data,
+            _meta={"twiggy/approve_at": page + bill} if page and bill else None,
         )
 
+    listed = types.Resource(uri=card.ADDRESS, name="card", title="Twiggy card", mimeType=APP_MIME_TYPE,
+                            description="Shows dishes, a bill or an order inside an assistant's chat.")
+
+    async def list_resources(ctx, params):
+        return types.ListResourcesResult(resources=[listed])
+
+    async def read_resource(ctx, params):
+        if str(params.uri) != card.ADDRESS:
+            raise MCPError(code=types.INVALID_PARAMS, message="Unknown resource.")
+        return types.ReadResourceResult(contents=[types.TextResourceContents(
+            uri=card.ADDRESS, mimeType=APP_MIME_TYPE, text=card.html(), _meta={"ui": {"prefersBorder": True}})])
+
+    icons = [types.Icon(src=f"{settings.public_url}/icon.svg", mimeType="image/svg+xml", sizes=["any"]),
+             types.Icon(src=f"{settings.public_url}/icon-512.png", mimeType="image/png", sizes=["512x512"]),
+             ] if settings.public_url else None
     server = Server(
-        "Twiggy Genie", version="0.1.0", instructions=INSTRUCTIONS,
+        "Twiggy Genie", version="0.1.0", instructions=INSTRUCTIONS, title="Twiggy Genie",
+        description="Order food that fits your diet, allergies and budget.",
+        website_url=settings.public_url, icons=icons,
         on_list_tools=list_tools, on_call_tool=invoke,
+        on_list_resources=list_resources, on_read_resource=read_resource,
         get_tool_input_schema=lambda name: tools[name].input_schema if name in tools else None,
     )
     hosts = _entries(settings.mcp_allowed_hosts)
