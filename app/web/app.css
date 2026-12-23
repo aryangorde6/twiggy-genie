@@ -62,6 +62,7 @@ p { max-width: 62ch; text-wrap: pretty; }
 .problem { color: var(--stop); font-weight: 600; font-size: 1rem; }
 .price, .time, .total, output, table, dd, .left, #score { font-variant-numeric: tabular-nums; }
 .price { font-weight: 700; font-size: 1.125rem; }
+.narrow { display: none; }
 .visually-hidden, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip:focus { position: fixed; z-index: 3; top: .5rem; left: .5rem; padding: .5rem .75rem; background: var(--surface); }
 .icon { flex: none; width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -247,7 +248,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5
 .genie .spirit { margin-top: -.875rem; }
 .genie:not(:last-of-type) .eyes { animation: none; }
 .says { display: grid; gap: .875rem; min-width: 0; }
-.says > :empty { display: none; }
+.says > :empty, .says > :has(> .trace:empty:only-child) { display: none; }
 .reply { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 1.125rem; }
 .waiting { display: flex; gap: .3125rem; height: 1.625rem; align-items: center; }
 .waiting i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--gold); animation: puff 1s ease-in-out infinite alternate; }
@@ -294,6 +295,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5
 .trace .icon { width: 1rem; height: 1rem; margin-top: .1875rem; color: var(--safe); }
 .trace b { color: var(--ink); font-weight: 600; }
 .trace .refused, .trace .refused b, .trace .refused .icon { color: var(--stop); }
+.fold > summary { display: flex; align-items: center; gap: .5rem; min-height: 1.75rem; color: var(--muted); font-size: 1rem; cursor: pointer; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary .icon { width: 1rem; height: 1rem; color: var(--safe); }
+.fold > .trace { margin-top: .375rem; }
 .trace pre { max-height: 18rem; overflow: auto; margin: .25rem 0 .5rem 1.75rem; }
 pre { padding: .875rem; border-radius: var(--radius); background: var(--ink); color: #f6e6f3; font: .8125rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; scrollbar-color: #8a7a95 transparent; }
 .spinner { width: .875rem; height: .875rem; margin: .25rem 0 0 .0625rem; border: 2.5px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: turn .8s linear infinite; }
@@ -452,7 +457,7 @@ code { padding: .0625rem .3125rem; border-radius: 5px; background: var(--panel);
 #attacks summary { width: fit-content; color: var(--link); cursor: pointer; font-size: 1rem; }
 #attacks pre { max-height: 22rem; overflow: auto; margin-top: .5rem; }
 #answer { max-height: 22rem; overflow: auto; }
-label > textarea { display: block; margin-top: .25rem; font: .9375rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+label > textarea { display: block; margin-top: .25rem; font: 1rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .proof { width: 100%; border-collapse: collapse; }
 .proof :is(th, td) { padding: .75rem 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 .proof tr:first-child :is(th, td) { border-top: 0; }
@@ -479,13 +484,17 @@ label > textarea { display: block; margin-top: .25rem; font: .9375rem/1.5 ui-mon
   .example, .tally, .stay, .together { grid-template-columns: minmax(0, 1fr); }
   .band { padding-block: 3rem; }
   .arena { grid-template-columns: minmax(0, 1fr); padding-block: 1.75rem 2.5rem; }
-  .guard { width: 9rem; order: -1; }
+  .guard { width: 6.5rem; order: -1; }
 }
 @media (max-width: 32rem) {
+  .wide { display: none !important; }
+  .narrow { display: inline; }
   .bar { gap: .25rem .5rem; }
-  .bar nav { margin-left: 0; width: 100%; }
-  .bar nav:not(:has([data-signed-in]:not([hidden]))) { width: auto; margin-left: auto; }
-  .bar nav:not(:has([data-signed-in]:not([hidden]))) a { padding-inline: .5rem; font-size: .9375rem; }
+  .bar nav { flex-wrap: nowrap; }
+  .bar nav a { padding-inline: clamp(.375rem, 2.1vw, .625rem); white-space: nowrap; }
+  /* Signed in, the four places need the whole line. The picture alone still leads home. */
+  .bar:has([data-signed-in]:not([hidden])) .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bar:has([data-signed-in]:not([hidden])) nav { flex: 1; justify-content: space-between; }
   .brand { font-size: 1rem; gap: .375rem; }
   .ask .rest { display: none; }
   .ask input:not([type=radio], [type=checkbox]) { padding-inline: .875rem .25rem; font-size: 1.0625rem; }
@@ -508,8 +517,20 @@ label > textarea { display: block; margin-top: .25rem; font: .9375rem/1.5 ui-mon
   .dishes .price { grid-column: 2; }
   .amount { min-width: 0; }
   .stages { font-size: .75rem; }
+  .dock { gap: .5rem; padding-block: .75rem; }
+  .dock > .quiet { line-height: 1.2; }
   .composer .primary { padding-inline: 1.125rem; }
   .composer textarea { padding-inline: 1rem; }
+}
+/* A phone's keyboard takes half the screen. While you type, the rest belongs to the chat. */
+@media (max-width: 55rem) and (max-height: 32rem) {
+  body[data-view=chat]:has(#message:focus) :is(.bar, .cartbar, .dock > .quiet) { display: none; }
+}
+/* A finger needs more room than the words take. The extra room overlaps the gaps, so nothing moves. */
+@media (pointer: coarse) {
+  button.link, .fold > summary { padding-block: .5625rem; margin-block: -.5625rem; }
+  .stepper button { width: 2.75rem; min-height: 2.75rem; }
+  .invite > summary { margin: -1rem; padding: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

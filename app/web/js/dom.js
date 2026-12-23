@@ -44,6 +44,9 @@ export function foodMark(type) {
   return node;
 }
 
+// The two questions the layout can't answer in the stylesheet.
+export const onPhone = () => matchMedia("(max-width: 32rem)").matches;
+export const byTouch = () => matchMedia("(pointer: coarse)").matches;
 export const rupees = (amount) => `₹${amount.toLocaleString("en-IN")}`;
 export const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 export const clock = (iso) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });

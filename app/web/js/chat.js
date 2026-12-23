@@ -1,7 +1,7 @@
 // One turn is one POST. Its answer streams back as events, and each kind of event has one place on the page.
 import { ApiError, api, chatEvents } from "./api.js";
 import { dishCards, previewCard } from "./cards.js";
-import { h, icon, rupees } from "./dom.js";
+import { byTouch, h, icon, onPhone, rupees } from "./dom.js";
 import { genie, setMood } from "./genie.js";
 import { orderCard } from "./orders.js";
 import { dishPicture } from "./plates.js";
@@ -24,6 +24,21 @@ let toldBasic = false;
 const chatId = () => sessionStorage.getItem("chat");
 const toBottom = () => messages.scrollTo({ top: messages.scrollHeight });
 const nearBottom = () => messages.scrollHeight - messages.scrollTop - messages.clientHeight < 120;
+let left = -1;
+let atEnd = true;
+messages.addEventListener("scroll", () => { atEnd = nearBottom(); });
+// The keyboard, the cart bar and a turned phone all change the space there is. The last line stays in sight.
+new ResizeObserver(() => { if (atEnd) toBottom(); }).observe(messages);
+
+// Has the reader left the chat where the last answer put it?
+const untouched = () => nearBottom() || Math.abs(messages.scrollTop - left) < 2;
+
+// Something taller than the screen is shown from its first line. Its end would hide the best dish, or
+// what a bill is for.
+function showFrom(node) {
+  messages.scrollTo({ top: messages.scrollTop + node.getBoundingClientRect().top - messages.getBoundingClientRect().top - 20 });
+  left = messages.scrollTop;
+}
 
 function add(node) {
   const follow = nearBottom();
@@ -34,7 +49,9 @@ function add(node) {
 
 const userSaid = (text) => h("p", { class: "mine" }, text);
 const genieSaid = (face, ...parts) => h("article", { class: "genie" }, face, h("div", { class: "says" }, parts));
-const bill = (preview) => previewCard(preview, { onYes: () => send("Yes, place the order"), onChange: () => box.focus() });
+const bill = (preview) => previewCard(preview, { onYes: () => send("Yes, place the order"),
+  // On a phone the cart is a page of its own, with a plus and a minus for every dish.
+  onChange: () => { if (onPhone()) location.hash = "#/cart"; else box.focus(); } });
 
 function startTurn() {
   const trace = createTrace();
@@ -45,7 +62,8 @@ function startTurn() {
   const face = genie("think");
   // Only until the first sign of work, so a slow start never looks like a dead page.
   const waiting = h("p", { class: "waiting", role: "status", "aria-label": "Genie is thinking" }, h("i"), h("i"), h("i"));
-  add(genieSaid(face, waiting, trace.node, notice, reply, extras, usage));
+  const answer = add(genieSaid(face, waiting, trace.node, notice, reply, extras, usage));
+  const keepUp = () => showFrom(extras.querySelector(".bill") ?? answer);
   let found = null;
   let shown = [];
   let offer = null;
@@ -68,8 +86,11 @@ function startTurn() {
       if (data.result.budget) update({ profile: data.result });
     },
     guardrail({ code, message }) {
-      refused = true;
-      setMood(face, "no");
+      // Hiding a planted instruction refuses the restaurant, not the shopper.
+      if (code !== "UNTRUSTED_DESCRIPTION") {
+        refused = true;
+        setMood(face, "no");
+      }
       if (EXPLAINED.has(code)) trace.blocked(message);
     },
     cart: (cart) => update({ cart }),
@@ -105,13 +126,14 @@ function startTurn() {
 
   return {
     on({ event, data }) {
-      const follow = nearBottom();
+      const follow = untouched();
       waiting.remove();
       sessionStorage.setItem("chat", data.chat_id);
       handlers[event]?.(data);
-      if (follow) toBottom();
+      if (follow) keepUp();
     },
     finish(tellAloud) {
+      const follow = untouched();
       waiting.remove();
       trace.stop();
       if (order) setMood(face, "happy");
@@ -121,12 +143,10 @@ function startTurn() {
       if (tellAloud) say(aloud(tongue.value, { reply: reply.textContent.split("\n1. ")[0], dishes: shown, bill: offer, order }));
       if (order && !reply.textContent) reply.textContent = "Your order is in. I’ll keep this card up to date.";
       const cards = (found || shown.length) && dishCards(found, shown);
-      if (!cards) return;
-      const follow = nearBottom();
-      extras.append(cards);
+      if (cards) extras.append(cards);
       // The reply ends in a numbered list for people who read it elsewhere. Here the cards show it.
-      if (shown.length) reply.textContent = reply.textContent.split("\n1. ")[0];
-      if (follow) toBottom();
+      if (cards && shown.length) reply.textContent = reply.textContent.split("\n1. ")[0];
+      if (follow) keepUp();
     },
     fail(message) {
       refused = true;
@@ -202,10 +222,12 @@ export async function openChat() {
         const offer = text === past.at(-1).text && details.preview;
         add(role === "user" ? userSaid(text)
           : genieSaid(genie("idle"), h("p", { class: "reply" }, text),
-            details.order_status && orderCard(details.order_status),
-            offer && new Date(offer.expires_at) > new Date() && bill(offer)));
+            h("div", { class: "extras" }, details.order_status && orderCard(details.order_status),
+              offer && new Date(offer.expires_at) > new Date() && bill(offer))));
       }
-      toBottom();
+      const open = messages.querySelector(".bill");
+      if (open) showFrom(open);
+      else toBottom();
       return;
     } catch (error) {
       if (error.status !== 404) throw error;
@@ -224,6 +246,8 @@ composer.addEventListener("submit", (event) => {
   if (busy) return;
   const text = box.value;
   box.value = "";
+  // Puts the phone's keyboard away, so the answer has the whole screen.
+  if (byTouch()) box.blur();
   send(text);
 });
 box.addEventListener("keydown", (event) => {
@@ -235,5 +259,5 @@ document.getElementById("newchat").addEventListener("click", () => {
   if (busy) return;
   sessionStorage.removeItem("chat");
   openChat();
-  box.focus();
+  if (!byTouch()) box.focus();
 });

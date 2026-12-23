@@ -2,11 +2,19 @@
 <html lang="en-IN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>Twiggy Genie: order food by chatting</title>
   <meta name="description" content="Tell Genie what you feel like eating. It keeps to your diet and allergies, shows the bill, and orders only after you say yes.">
+  <meta property="og:title" content="Twiggy Genie: order food by chatting">
+  <meta property="og:description" content="Tell Genie what you feel like eating. It keeps to your diet and allergies, and orders only after you say yes.">
+  <meta property="og:image" content="https://genie.aryangorde.com/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#4a0f4e">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="manifest" href="/app.webmanifest">
   <link rel="preload" href="/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app.css">
   <script type="module" src="/js/main.js"></script>
@@ -15,12 +23,12 @@
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="bar">
-    <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">Twiggy Genie</a>
+    <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32"><span>Twiggy Genie</span></a>
     <nav aria-label="Main">
       <a href="#/" data-nav="chat" data-signed-in hidden>Chat</a>
       <a href="#/orders" data-nav="orders" data-signed-in hidden>Orders</a>
       <a href="#/profile" data-nav="profile" data-signed-in hidden>Profile</a>
-      <a href="/break/">Try to break it</a>
+      <a href="/break/"><span class="wide">Try to break it</span><span class="narrow">Break it</span></a>
       <a href="#account" data-signed-out hidden>Log in</a>
     </nav>
   </header>
@@ -37,7 +45,7 @@
           <form id="wish" class="wish">
             <div class="ask">
               <label class="visually-hidden" for="craving">What do you feel like eating?</label>
-              <input id="craving" name="craving" maxlength="1000" placeholder="Something spicy under ₹300" autocomplete="off" enterkeyhint="go" required>
+              <input id="craving" name="craving" maxlength="1000" placeholder="Spicy, under ₹300" autocomplete="off" enterkeyhint="go" required>
               <button class="primary" disabled>Ask<span class="rest"> Genie</span></button>
             </div>
             <fieldset>
@@ -119,7 +127,7 @@
           <label>I speak <select id="tongue"><option value="en-IN">English or Hinglish</option><option value="hi-IN" lang="hi">हिन्दी</option></select></label>
           <label><input type="checkbox" id="answers" checked> Answer aloud</label>
         </div>
-        <p class="quiet"><button type="button" id="newchat" class="link">New chat</button> starts over. Your cart and allergies stay.</p>
+        <p class="quiet"><button type="button" id="newchat" class="link">New chat</button><span class="wide"> starts over. Your cart and allergies stay.</span></p>
       </div>
     </section>
 

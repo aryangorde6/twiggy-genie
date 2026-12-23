@@ -22,13 +22,13 @@ function sharing(group, run) {
   const address = `${location.origin}/group/#${group.link}`;
   const copy = h("button", { type: "button", onclick: async () => { await navigator.clipboard.writeText(address); copy.textContent = "Copied"; } }, "Copy link");
   const text = `Pick your food for our order: ${address}`;
-  const share = navigator.share && h("button", { type: "button", onclick: () => navigator.share({ text }).catch(() => {}) }, "Share");
+  const share = navigator.share && h("button", { type: "button", class: "primary", onclick: () => navigator.share({ text }).catch(() => {}) }, "Send the link");
   const open = h("button", { type: "button", onclick: () => run(async () => update(await api("/group/open", { method: "POST" }))) }, "Let friends add more");
   return h("section", { class: "invite" },
     h("h3", {}, group.friends.length ? `${plural(group.friends.length, "friend")} on this order` : "Send this link to your friends"),
     group.open
       ? [h("input", { readonly: true, value: address, "aria-label": "Link for your friends", onfocus: (event) => event.target.select() }),
-        h("div", { class: "actions" }, copy, share),
+        h("div", { class: "actions" }, share, copy),
         h("p", { class: "quiet" }, `Each can pick for up to ${rupees(group.limit_each)}. The list closes when you review the order.`)]
       : [h("p", { class: "warning" }, "The list is closed, so nobody can change your bill."), open]);
 }

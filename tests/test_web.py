@@ -120,3 +120,36 @@ def test_fonts_come_from_this_server_with_their_licence(http):
         assert font.startswith("/fonts/") and served.content[:4] == b"wOF2", font
         assert served.headers["content-type"] == "font/woff2"
     assert "SIL Open Font License" in http.get("/fonts/OFL.txt").text
+
+
+def jpeg_size(picture: bytes) -> tuple[int, int]:
+    """Width and height from the first frame header."""
+    at = 2
+    while picture[at + 1] not in (0xC0, 0xC1, 0xC2):
+        at += 2 + int.from_bytes(picture[at + 2:at + 4], "big")
+    return int.from_bytes(picture[at + 7:at + 9], "big"), int.from_bytes(picture[at + 5:at + 7], "big")
+
+
+@pytest.mark.parametrize("path", ["/", "/group/"])
+def test_a_shared_link_has_a_picture(http, path):
+    """Chat apps read these lines from the page itself, never run its script, and skip a heavy picture."""
+    page = http.get(path).text
+    address = re.search(r'property="og:image" content="https://genie\.aryangorde\.com(/[\w.-]+)"', page)[1]
+    picture = http.get(address)
+    assert picture.headers["content-type"] == "image/jpeg" and len(picture.content) < 300_000
+    told = tuple(int(re.search(rf'property="og:image:{side}" content="(\d+)"', page)[1]) for side in ("width", "height"))
+    assert jpeg_size(picture.content) == told
+    assert 'property="og:title"' in page and 'property="og:description"' in page
+
+
+def test_the_home_screen_icon_and_name(http):
+    app = http.get("/app.webmanifest")
+    assert app.headers["content-type"] == "application/manifest+json"
+    assert app.json()["start_url"] == "/"
+    for icon in app.json()["icons"]:
+        assert http.get(icon["src"]).headers["content-type"] == icon["type"]
+
+
+def test_the_page_makes_room_for_a_phones_keyboard():
+    page = PAGES["/"].read_text(encoding="utf-8")
+    assert "interactive-widget=resizes-content" in page

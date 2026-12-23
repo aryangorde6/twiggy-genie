@@ -1,0 +1,13 @@
+{
+  "name": "Twiggy Genie",
+  "short_name": "Genie",
+  "description": "Order food by chatting. Genie keeps to your diet and allergies.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#4a0f4e",
+  "theme_color": "#4a0f4e",
+  "icons": [
+    { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}

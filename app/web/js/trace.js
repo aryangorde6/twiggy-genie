@@ -1,5 +1,5 @@
 // One readable line per tool call, with the exact request and answer underneath.
-import { DIETS, allergenName, h, icon, list, plural, rupees } from "./dom.js";
+import { DIETS, allergenName, h, icon, list, onPhone, plural, rupees } from "./dom.js";
 
 const cartLine = (cart) => (cart.items.length
   ? `${plural(cart.items.reduce((sum, item) => sum + item.quantity, 0), "item")}, ${rupees(cart.total)}` : "Empty");
@@ -38,12 +38,13 @@ const json = (value) => JSON.stringify(value, null, 2);
 
 export function createTrace() {
   const steps = h("ol", { class: "trace", "aria-label": "What Genie did" });
+  const node = h("div", {}, steps);
   let open;
 
   const line = (kind, mark, title, detail) => h("li", { class: kind }, icon(mark), h("span", {}, h("b", {}, title), " ", detail));
 
   return {
-    node: steps,
+    node,
     called({ name, arguments: args }) {
       open = { args, node: h("li", { class: "running" }, h("span", { class: "spinner" }), h("span", {}, h("b", {}, `${STEPS[name]?.[0] ?? name}…`))) };
       steps.append(open.node);
@@ -67,6 +68,11 @@ export function createTrace() {
     },
     stop() {
       steps.querySelector(".running")?.remove();
+      // On a phone the finished steps would push the answer off the screen. A refusal stays in sight.
+      const done = [...steps.querySelectorAll(":scope > .ok")];
+      if (!onPhone() || done.length < 2) return;
+      node.prepend(h("details", { class: "fold" }, h("summary", {}, icon("check"), `${done.length} steps, see what Genie did`),
+        h("ol", { class: "trace", "aria-label": "What Genie did" }, done)));
     },
   };
 }
