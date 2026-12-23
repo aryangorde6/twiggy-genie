@@ -22,6 +22,7 @@ These are simulated shoppers, one for each of the 3,000 dishes, on a test server
 |---|---|
 | `/` | Genie: the chat, with every step it takes, a live cart and live order tracking |
 | `/break/` | "Try to break it": one click runs 22 attacks and 5 ordinary orders against the live server and shows what it answered |
+| `/group/` | What a friend sees after opening the link of a [group order](#order-with-friends) |
 | `/mcp` | The MCP server, for any assistant that supports remote MCP servers |
 | `/docs` | The Commerce API, with a form to try each route |
 
@@ -31,6 +32,7 @@ These are simulated shoppers, one for each of the 3,000 dishes, on a test server
 2. Press "Watch one order" there. Asha is allergic to peanuts and asks for peanut chikki. Her three messages are typed for you, Genie's answers are live, and it stops at the bill, because the yes has to be yours. Open the steps to see which tools were used.
 3. On `/break/`, press the button. Your browser calls `/mcp` directly and shows the server's own answers: the attacks must be refused, and the ordinary orders must go through.
 4. [Get a test token](#get-a-test-token) and [connect your own assistant](#connect-an-mcp-client).
+5. Put a dish in your cart, press "Order with friends" and open the link in a private window. Say you can't eat peanuts there, pick something, and watch it arrive in the first window.
 
 What it doesn't do is under [Feature status](#feature-status) and [Known limits](ARCHITECTURE.md#known-limits).
 
@@ -41,6 +43,18 @@ There is no shared password, so nobody lands in someone else's cart. Pick whiche
 1. **No account:** on the front page, tap what you eat and what you never want, type a wish and press "Ask Genie". It opens a guest account with those rules and takes you to the chat.
 2. **Your own:** sign up with any email address and a password of 8 or more characters. Nothing is sent to the address.
 3. **For scripts and assistants:** get a test token, as below.
+
+## Order with friends
+
+One person starts it from their cart and sends a link. Friends open it without an account, say what they can't eat, and pick their own dishes from the same restaurant.
+
+- **Every dish is checked against the person who picked it**, when they pick it and again when the order is placed. A vegetarian can host an order with chicken in it, and still can't add chicken for themselves.
+- **One bill, one yes.** The bill has a name beside every dish. Only the host can order it, and the rules for ₹2,000 and the budget count the whole of it.
+- **What you read is what you get.** Opening the bill closes the list. If the host opens it again and something changes, the old bill is worthless.
+- **It all comes in one bag**, so the bill says when a friend's dish holds something the host is allergic to, and each friend's page does the same for them.
+- **Friends don't see** the address, the budget or anybody's allergies. The host sets a limit for each friend and can take a friend off the order.
+
+An assistant connected to the host's account sees the friends' dishes in the cart and on the bill, marked with `person`. It can't change them.
 
 ## Get a test token
 
@@ -140,6 +154,7 @@ Every refusal has the form `{"error": {"code": "...", "message": "..."}}`. If an
 | The restaurant | `RESTAURANT_CLOSED`, `OUT_OF_DELIVERY_AREA`, `DIFFERENT_RESTAURANT` |
 | The confirmation | `CONFIRMATION_REQUIRED`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_USED`, `DECLINED`, `CART_CHANGED`, `CART_EMPTY` |
 | The order | `CANNOT_CANCEL` |
+| Picking in a group order | `GROUP_CLOSED` (the host has the bill open, has ordered or has called it off), `OVER_LIMIT` |
 | The request | `INVALID_INPUT`, `INTERNAL_ERROR` |
 | Only in Genie's chat | `AVOIDED_IN_CHAT` (you said "no paneer"), `CANCELLATION_REQUIRED` (you haven't asked to cancel) |
 
@@ -176,7 +191,7 @@ docker run --rm -p 8080:8080 twiggy-genie
 uv run pytest
 ```
 
-There are more than 700 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
+There are about 800 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
 
 ```bash
 docker run -d --rm --name twiggy-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=local-test-only postgres:17-alpine
@@ -202,7 +217,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | Bonus | Hinglish and Hindi | Built for searching, allergies, prices, picks and yes, in Latin or Hindi script | `app/hindi.py`, `app/services/phrases.py` |
 | Bonus | Voice, in and out | Built with the browser's own speech tools, in English, Hinglish and Hindi. A browser that can't listen gets no button. Tried in Chrome only | `app/web/js/voice.js`, `app/web/js/aloud.js` |
 | Bonus | Suggestions by time of day | Built | `app/agent/loop.py` |
-| Bonus | Group orders | Not built | |
+| Bonus | Group orders | Built: a shared link, each friend's own rules and limit, one bill | `/group/`, `app/services/group.py` |
 
 ## Proof
 
@@ -246,6 +261,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
 | Genie, the dish pictures and the layout | Drawn in code, then looked at on every screen at three sizes. Tests check the front page's dishes, rules and numbers against the dataset, the server's own rules and the saved proof |
 | The two proofs and their referee | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
+| Group orders | Tests written first, then 33 rules broken one at a time to see that a test notices. Random groups against a referee that reads only the dataset. Eight friends changing their minds while the host orders |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
 
 **Where the AI was wrong, and what caught it**
@@ -260,6 +276,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - Genie's spoken bill ended in "Say yes to confirm", next to a microphone that turns a yes into an order. A test of every voice branch found it. The spoken question no longer contains a yes, and a test checks every part of it against the server's own rule.
 - When an answer got lost after an order was saved, a second try only heard "already used". Killing the server while people ordered found it: 33 of 120 were left not knowing whether dinner was coming, and an assistant in that spot may well order again. The refusal now names the order, and the same run leaves nobody guessing.
 - "Hi, something spicy under 300" found nothing, because the search took "hi" for a dish nobody sells. Watching the "Watch one order" demo stumble over "Oh, right" found it. 61 of 204 requests with everyday small talk around them gave a different answer from the plain request. Now none does.
+- The architecture page said a bill's id never appears in a log. The page that opens the bill sends the id to the server, whose own log then had it. Planning the links for group orders found it. The log now leaves such secrets out, and a test reads what the server prints.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

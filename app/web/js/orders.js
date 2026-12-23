@@ -6,7 +6,7 @@ import { clock, h, svg } from "./dom.js";
 const STAGES = {
   PLACED: "Placed", ACCEPTED: "Accepted", PREPARING: "Preparing", OUT_FOR_DELIVERY: "Out for delivery", DELIVERED: "Delivered",
 };
-const HEADLINES = {
+export const HEADLINES = {
   PLACED: "Order placed", ACCEPTED: "The restaurant has your order", PREPARING: "Your food is being made",
   OUT_FOR_DELIVERY: "On its way to you", DELIVERED: "Delivered", CANCELLED: "Cancelled",
 };
@@ -16,7 +16,7 @@ const streams = new Map();
 // Where the scooter was last drawn, so that a new status moves it instead of making it jump.
 const reached = new Map();
 
-function road(order, times) {
+export function road(order, times) {
   const now = NAMES.indexOf(order.status);
   const rider = h("span", { class: "rider" });
   rider.append(svg("svg", { viewBox: "0 0 48 34", "aria-hidden": "true" },

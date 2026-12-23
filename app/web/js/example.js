@@ -21,6 +21,19 @@ const STEPS = [
   ["preview_order", {}, PREVIEW, 4],
 ];
 
+// The same card with friends on it. Ravi's rice is fine for Ravi and dangerous for Asha.
+const SHARED = {
+  ...PREVIEW, total: 857, eta_minutes: 55,
+  cart: { restaurant_name: "Chaat Hub 1", items: [
+    { name: "Mysore Masala Dosa", quantity: 1, line_total: 343, person: null },
+    { name: "Lemon Rice (Regular)", quantity: 1, line_total: 228, person: "Ravi" },
+    { name: "Chettinad Chicken", quantity: 1, line_total: 286, person: "Noor" },
+  ] },
+  checks: { ...PREVIEW.checks, budget: 1000, notes: ["Ravi's Lemon Rice (Regular) has peanut, which you are allergic to. Keep it apart."] },
+};
+
+export const showShared = (place) => place.append(previewCard(SHARED, {}, PROFILE));
+
 export function showExample(place) {
   const trace = createTrace();
   for (const [name, args, result, milliseconds] of STEPS) {

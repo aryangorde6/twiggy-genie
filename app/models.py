@@ -6,9 +6,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.ext.mutable import MutableList
 from sqlalchemy.orm import Mapped, mapped_column
@@ -222,6 +224,55 @@ class OrderEvent(Base):
     order_id: Mapped[str] = mapped_column(primary_key=True)
     status: Mapped[str] = mapped_column(primary_key=True)
     at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class GroupOrder(Base):
+    """One shared link. Until it is ordered or ended, the friends' dishes are part of the host's cart."""
+
+    __tablename__ = "group_orders"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'billed', 'ordered', 'ended')"),
+        CheckConstraint("(status = 'ordered') = (order_id IS NOT NULL)"),
+        ForeignKeyConstraint(["host_id", "order_id"], ["orders.user_id", "orders.id"]),
+        Index("one_live_group", "host_id", unique=True,
+              sqlite_where=text("status IN ('open', 'billed')"),
+              postgresql_where=text("status IN ('open', 'billed')")),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # Also the secret in the link.
+    host_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    host_name: Mapped[str]
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    limit_each: Mapped[int]
+    status: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    order_id: Mapped[str | None] = mapped_column(index=True)
+
+
+class GroupFriend(Base):
+    """Someone who opened the link. Not an account: a name, their own rules and a secret in a cookie."""
+
+    __tablename__ = "group_friends"
+    __table_args__ = (
+        CheckConstraint("diet IN ('veg', 'eggetarian', 'jain', 'nonveg')"),
+        UniqueConstraint("group_id", "name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[str] = mapped_column(ForeignKey("group_orders.id"))
+    token_hash: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str]
+    diet: Mapped[str]
+    allergens: Mapped[list[str]] = mapped_column(JSON)
+
+
+class GroupItem(Base):
+    __tablename__ = "group_items"
+    __table_args__ = (CheckConstraint("quantity BETWEEN 1 AND 20"),)
+
+    friend_id: Mapped[int] = mapped_column(ForeignKey("group_friends.id"), primary_key=True)
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"), primary_key=True)
+    quantity: Mapped[int]
 
 
 class RateWindow(Base):

@@ -1,16 +1,18 @@
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.guardrails import (
+    allergen_conflicts,
     allergen_warning,
     confirmation_reasons,
     normalize_allergens,
     unknown_allergens,
 )
-from app.models import Cart, CartItem, Dish, Restaurant, User
+from app.models import Cart, CartItem, Dish, GroupFriend, GroupItem, GroupOrder, Restaurant, User
 from app.services import common
 
 
@@ -41,6 +43,34 @@ def add_allergy(db: Session, user_id: int, allergen: str) -> dict:
     return get_my_profile(db, user_id)
 
 
+def live_group(db: Session, host_id: int) -> GroupOrder | None:
+    """The group order whose dishes are in this shopper's cart now."""
+    return db.scalar(
+        select(GroupOrder).where(GroupOrder.host_id == host_id, GroupOrder.status.in_(("open", "billed")))
+        .execution_options(populate_existing=True)
+    )
+
+
+def friends_picks(db: Session, *which) -> list[tuple[GroupFriend, int, Dish]]:
+    return db.execute(
+        select(GroupFriend, GroupItem.quantity, Dish)
+        .join(GroupItem, GroupItem.friend_id == GroupFriend.id)
+        .join(GroupOrder, GroupOrder.id == GroupFriend.group_id).join(Dish, Dish.id == GroupItem.dish_id)
+        .where(*which).order_by(GroupFriend.id, Dish.id).execution_options(populate_existing=True)
+    ).all()
+
+
+def _line(dish: Dish, quantity: int, person: str | None = None) -> dict:
+    return {
+        "dish_id": dish.id,
+        "name": dish.name,
+        "quantity": quantity,
+        "unit_price": dish.price,
+        "line_total": dish.price * quantity,
+        "person": person,
+    }
+
+
 @dataclass
 class CartSnapshot:
     cart: Cart | None
@@ -49,6 +79,7 @@ class CartSnapshot:
     travel: int
     conflicts: dict[str, str]
     restaurant_name: str | None = None
+    notes: list[str] = field(default_factory=list)
 
     @property
     def total(self) -> int:
@@ -59,7 +90,7 @@ class CartSnapshot:
         return self.prep + self.travel
 
     def summary(self, user: User) -> dict:
-        warnings = list(self.conflicts.values())
+        warnings = [*self.conflicts.values(), *self.notes]
         warnings.extend(confirmation_reasons(self.total, user.budget))
         unknown = unknown_allergens(user.allergens)
         if unknown:
@@ -98,16 +129,35 @@ def read_cart(db: Session, user: User, at: datetime) -> CartSnapshot:
         for code in common.unsafe_reasons(user, dish):
             conflicts.setdefault(code, common.refusal_message(user, dish, code))
         prep = max(prep, dish.prep_minutes)
-        items.append({
-            "dish_id": dish.id,
-            "name": dish.name,
-            "quantity": line.quantity,
-            "unit_price": dish.price,
-            "line_total": dish.price * line.quantity,
-        })
+        items.append(_line(dish, line.quantity))
+
+    notes = {}
+    group = live_group(db, user.id)
+    for friend, quantity, dish in friends_picks(db, GroupOrder.id == group.id) if group else []:
+        name = friend.name
+        for code in common.rule_conflicts(friend, dish):
+            conflicts.setdefault(code, f"{name}'s {dish.name} does not fit {name}'s own rules any more.")
+        # It all arrives in one bag, so say so when a friend's dish is dangerous for the host.
+        for allergen in allergen_conflicts(user.allergens, dish.allergens, dish.name):
+            notes[name, dish.name, allergen] = (
+                f"{name}'s {dish.name} has {allergen.replace('_', ' ')}, which you are allergic to. Keep it apart.")
+        if unknown_allergens(friend.allergens):
+            notes[name] = f"{name} has an allergy that this menu does not list. Ask the restaurant."
+        prep = max(prep, dish.prep_minutes)
+        items.append(_line(dish, quantity, name))
+    if max(units(items).values(), default=0) > 20:
+        conflicts["QUANTITY_LIMIT"] = "One order holds at most 20 of a dish, for everyone together."
     if issue:
         conflicts[issue] = common.MESSAGES[issue]
-    return CartSnapshot(cart, items, prep, travel, conflicts, restaurant.name)
+    return CartSnapshot(cart, items, prep, travel, conflicts, restaurant.name, list(notes.values()))
+
+
+def units(items: list[dict]) -> Counter:
+    """How many of each dish the kitchen has to make, whoever picked them."""
+    count = Counter()
+    for item in items:
+        count[item["dish_id"]] += item["quantity"]
+    return count
 
 
 def view_cart(db: Session, user_id: int) -> dict:
@@ -131,7 +181,7 @@ def _change_item(db: Session, user_id: int, dish_id: str, quantity: int, *, add:
         db.delete(item)
         db.flush()
         remaining = db.scalar(select(CartItem.dish_id).where(CartItem.user_id == user_id).limit(1))
-        if remaining is None:
+        if remaining is None and not live_group(db, user_id):
             cart.restaurant_id = None
     else:
         dish = db.get(Dish, dish_id, populate_existing=True)
@@ -186,6 +236,8 @@ def empty_cart(db: Session, cart: Cart) -> None:
 def clear_cart(db: Session, user_id: int) -> dict:
     user = common.load_user(db, user_id, lock=True)
     cart = db.get(Cart, user_id, populate_existing=True)
+    if group := live_group(db, user_id):
+        group.status = "ended"
     if cart and cart.restaurant_id:
         empty_cart(db, cart)
     return read_cart(db, user, common.now()).summary(user)

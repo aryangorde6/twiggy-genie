@@ -222,6 +222,9 @@ body[data-view] .cart { grid-area: 3 / 2; }
 .example { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2rem 4rem; align-items: start; margin-top: 1.25rem; }
 .example > div { display: grid; gap: 1.25rem; }
 .proof-band { background: var(--panel); }
+.together { grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 2rem 4rem; align-items: center; }
+.together > div { display: grid; gap: 1rem; }
+.together > div > p:not(.quiet) { font-size: 1.1875rem; }
 .tally { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem 4rem; margin: 1rem 0; }
 .tally div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: .5rem; }
 .tally dt { max-width: 34ch; font-size: 1.1875rem; line-height: 1.35; }
@@ -317,6 +320,8 @@ pre { padding: .875rem; border-radius: var(--radius); background: var(--ink); co
 .lines td, .lines th { padding: .25rem 0; text-align: left; vertical-align: top; font-weight: 400; }
 .lines td:first-child { width: 2.25rem; color: var(--muted); }
 .lines td:last-child { text-align: right; }
+.lines .who > * { padding-top: .75rem; font-weight: 700; }
+.lines .who:first-child > * { padding-top: 0; }
 .lines tfoot :is(th, td) { padding-top: .75rem; border-top: 1.5px dashed var(--edge); font-weight: 700; vertical-align: baseline; }
 .lines tfoot td:last-child { font-weight: 800; font-stretch: 125%; font-size: 1.75rem; line-height: 1; letter-spacing: -.02em; }
 /* A till receipt, torn off at the bottom */
@@ -361,6 +366,17 @@ pre { padding: .875rem; border-radius: var(--radius); background: var(--ink); co
 .total .price { font-weight: 800; font-stretch: 125%; font-size: 1.75rem; line-height: 1; letter-spacing: -.02em; }
 .cart .bill .actions { grid-template-columns: minmax(0, 1fr); }
 .warning { color: var(--warn); font-weight: 500; }
+.friend { display: grid; gap: .25rem; padding-top: .75rem; border-top: 1px solid #dac7d6; }
+.friend h3 { display: flex; justify-content: space-between; align-items: baseline; }
+.friend h3 button { font-size: .9375rem; font-weight: 500; }
+.friend .items li { grid-template-columns: 2.25rem minmax(0, 1fr) auto; padding: .375rem 0; border-top: 0; }
+.friend .price { font-size: 1rem; }
+.invite { padding: 1rem; border-radius: var(--card); background: var(--surface); }
+section.invite { display: grid; gap: .75rem; }
+.invite summary { display: flex; align-items: center; gap: .5rem; color: var(--link); font-weight: 600; cursor: pointer; }
+.invite summary::-webkit-details-marker { display: none; }
+.invite form { gap: .875rem; margin-top: .75rem; }
+.invite > button { justify-self: start; }
 .cartbar { display: none; }
 
 /* Orders and profile */
@@ -368,7 +384,7 @@ pre { padding: .875rem; border-radius: var(--radius); background: var(--ink); co
 .page form, .page section { display: grid; gap: 1.125rem; }
 .page section { margin-top: 1rem; padding-top: 1.75rem; border-top: 1px solid var(--line); }
 .page section > button { justify-self: start; }
-.page section > div:empty { display: none; }
+.page div:empty { display: none; }
 .copyable { display: flex; gap: .5rem; align-items: end; }
 .copyable label { flex: 1; min-width: 0; }
 .apps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .75rem 0; border-top: 1px solid var(--line); }
@@ -386,6 +402,32 @@ pre { padding: .875rem; border-radius: var(--radius); background: var(--ink); co
 .terms .icon { margin-top: .1875rem; color: var(--safe); }
 .terms .stop { color: var(--stop); }
 .back { padding: .875rem 1rem; border-radius: var(--radius); background: var(--panel); }
+
+/* A friend with the link. Most of them stand somewhere with a phone in one hand. */
+body:has(> .joining) { display: flex; flex-direction: column; }
+.joining { flex: 1; display: grid; grid-template-rows: auto 1fr; }
+.joining:has(> .strip) { grid-template-rows: 1fr auto; }
+.joining > .page { width: 100%; align-content: start; }
+.joining h1:focus { outline: none; }
+.shelf { display: grid; gap: 1.5rem; }
+.door { display: grid; justify-items: start; align-content: start; gap: 1.125rem; padding: 1.5rem max(1.25rem, 50vw - 21rem) 2.5rem;
+  background: radial-gradient(24rem at max(4rem, 50vw - 18rem) 6rem, #ffa01c42, #ffa01c14 45%, #ffa01c00 90%) var(--brand); }
+.door:only-child { grid-row: 1 / -1; }
+.door .spirit { width: 5rem; height: 6.25rem; }
+.door .wish { width: 100%; margin: 0; gap: 1.25rem; }
+.door .wish label:has(input[name=name], input[name=other]) { max-width: 24rem; }
+.door .wish input:not([type=radio], [type=checkbox]) { color: var(--ink); }
+.door .optional { color: var(--on-brand); }
+.amount { display: grid; justify-items: end; min-width: 7rem; }
+.amount .stepper button { width: 2.75rem; min-height: 2.75rem; }
+.refused { display: grid; gap: .375rem; color: var(--muted); }
+.refused b { color: var(--ink); font-weight: 600; }
+.people { display: grid; gap: 1rem; }
+.people > li { display: grid; gap: .125rem; }
+.people li li { display: flex; flex-wrap: wrap; gap: 0 .625rem; }
+.people .avoid { display: flex; gap: .3125rem; align-items: center; color: var(--stop); font-weight: 600; }
+.people .avoid .icon { width: 1rem; height: 1rem; }
+.strip { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .125rem 1rem; padding: .875rem max(1.25rem, 50vw - 22.75rem) calc(.875rem + env(safe-area-inset-bottom)); background: var(--brand); color: #fff; font-weight: 600; }
 
 /* Try to break it */
 code { padding: .0625rem .3125rem; border-radius: 5px; background: var(--panel); font: .875em ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
@@ -434,7 +476,7 @@ label > textarea { display: block; margin-top: .25rem; font: .9375rem/1.5 ui-mon
   body[data-view=cart] main { display: none; }
   body[data-view=cart] .cart { display: block; }
   .cartbar { display: flex; justify-content: space-between; padding: .625rem 1rem; border-radius: var(--radius); background: var(--brand); color: #fff; font-weight: 600; text-decoration: none; }
-  .example, .tally, .stay { grid-template-columns: minmax(0, 1fr); }
+  .example, .tally, .stay, .together { grid-template-columns: minmax(0, 1fr); }
   .band { padding-block: 3rem; }
   .arena { grid-template-columns: minmax(0, 1fr); padding-block: 1.75rem 2.5rem; }
   .guard { width: 9rem; order: -1; }
@@ -464,6 +506,7 @@ label > textarea { display: block; margin-top: .25rem; font: .9375rem/1.5 ui-mon
   .dishes .served { grid-row: span 2; align-self: start; }
   .dishes li > div { grid-column: 2 / -1; }
   .dishes .price { grid-column: 2; }
+  .amount { min-width: 0; }
   .stages { font-size: .75rem; }
   .composer .primary { padding-inline: 1.125rem; }
   .composer textarea { padding-inline: 1rem; }

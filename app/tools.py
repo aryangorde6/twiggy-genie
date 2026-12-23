@@ -172,6 +172,8 @@ class Item(Model):
     quantity: int
     unit_price: int
     line_total: int
+    person: str | None = Field(description="The friend who picked it, in a group order. Only that friend can "
+                                           "change it. Null for the shopper's own dishes.")
 
 
 class Cart(Model):
@@ -191,6 +193,7 @@ class Checks(Model):
     budget: int
     over_budget: bool
     above_2000: bool
+    notes: list[str] = Field(description="What to know about friends' dishes in a group order.")
 
 
 class Preview(Model):

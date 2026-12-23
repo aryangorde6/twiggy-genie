@@ -16,6 +16,7 @@ const WORDS = {
     dish: (place, dish) => `${place ? `${place}, ` : ""}${dish.name} from ${dish.restaurant_name}, ${dish.price} rupees, in ${dish.eta_minutes} minutes.`,
     bill: (items, bill) => `${items}. ${bill.total} rupees in total, to ${bill.deliver_to}, in about ${bill.eta_minutes} minutes.`,
     unknown: (names) => `I can’t check ${names} against the menu.`,
+    friends: "One of your friends’ dishes comes with a warning. Please read it on the bill.",
     twice: "This one needs two confirmations, because of its price.",
     again: (bill) => `This order is ${bill.reason}, so I am asking twice. The total is ${bill.total} rupees.`,
     placed: (order) => `Your order from ${order.restaurant_name} is in. About ${order.minutes_left} minutes to go.`,
@@ -25,6 +26,7 @@ const WORDS = {
     dish: (place, dish) => `${place ? `${place}, ` : ""}${dish.name}, ${dish.restaurant_name} से, ${dish.price} रुपये, ${dish.eta_minutes} मिनट में।`,
     bill: (items, bill) => `${items}। कुल ${bill.total} रुपये। ${bill.deliver_to} पर लगभग ${bill.eta_minutes} मिनट में।`,
     unknown: (names) => `मेन्यू से ${names} की जाँच नहीं हो सकती।`,
+    friends: "आपके दोस्तों की एक डिश के साथ एक चेतावनी है। कृपया बिल पर पढ़ें।",
     twice: "इसकी कीमत की वजह से मैं दो बार पूछूँगा।",
     again: (bill) => `यह ऑर्डर ${bill.total} रुपये का है, इसलिए मैं दोबारा पूछ रहा हूँ।`,
     placed: (order) => `${order.restaurant_name} को आपका ऑर्डर मिल गया है। लगभग ${order.minutes_left} मिनट लगेंगे।`,
@@ -44,6 +46,8 @@ function billAloud(bill, words, questions) {
   return [
     words.bill(list(items), bill),
     checks.unknown_allergens.length && words.unknown(list(checks.unknown_allergens.map(allergenName))),
+    // Friends' names are not said, because some, like Han, sound like a yes.
+    checks.notes?.length && words.friends,
     (checks.over_budget || checks.above_2000) && words.twice,
     questions.bill,
   ];

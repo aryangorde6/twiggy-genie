@@ -7,6 +7,7 @@
 - [Why the confirmation id lives in code](#why-the-confirmation-id-lives-in-code)
   - [When another assistant holds the bill](#when-another-assistant-holds-the-bill)
 - [How an app connects](#how-an-app-connects)
+- [Group orders](#group-orders)
 - [When Genie asks and when it acts](#when-genie-asks-and-when-it-acts)
 - [Guardrails](#guardrails)
 - [Data model](#data-model)
@@ -150,6 +151,31 @@ sequenceDiagram
 - **A code or renewal token works once.** If it comes back later, somebody has a copy, and the whole connection ends. For one minute a renewal may be repeated, in case the answer got lost.
 - **An app's token opens `/mcp` and nothing else.** It can't read the profile page, connect other apps, or make tokens.
 
+## Group orders
+
+**A friend's dish is a line of the host's cart that carries the friend's name.** That one decision is why group orders needed no new way to order. The bill, its fingerprint, the second yes above ₹2,000 and the order itself read the same cart as before, so none of their rules had to be written again.
+
+```mermaid
+flowchart LR
+    host["Host<br/>signed in"] -->|"starts it, sets a limit each"| group["Group order<br/>one link"]
+    friend["Friend<br/>only the link"] -->|"name, diet, allergies"| group
+    friend -->|"picks a dish"| check["Checked against<br/>this friend's rules"]
+    check --> cart["Host's cart<br/>each line has a name"]
+    cart --> bill["One bill"]
+    bill -->|"only the host's yes"| order["One order"]
+    bill -->|"closes the list"| group
+```
+
+- **Each line is judged by the rules of the person who picked it.** `read_cart` does it, and it runs for the cart, the bill and again when the order is placed.
+- **The bill closes the list.** Otherwise a friend could add a dish between the bill and the yes. A changed cart would make the bill worthless anyway, but then the host would read a new bill every few seconds. Opening the list again is the host's choice.
+- **Everything about one group waits for one lock**, the host's row, which every cart change already used. In a test eight friends keep changing their picks while the host reviews and orders. The order always equals the bill, and later picks are refused.
+- **A friend is not an account.** The link lets someone in, and a cookie then shows that it is them again. The cookie is sent only to this one link's addresses, so it opens nothing else.
+- **Names are checked**, because they end up on the bill, and the host's assistant reads the bill. Letters, at most three words, and nothing that reads like an instruction. Even a name that slips through can't order anything.
+- **The kitchen's order has one line per dish.** Who gets which one stays in the group's own tables and is shown beside the order.
+- **Friends' picks don't count towards "my usual".**
+
+The host's cart and the friends' pages ask the server for news every four seconds, and stop when the tab is hidden.
+
 ## When Genie asks and when it acts
 
 Genie works down this list. Only the last line involves the model.
@@ -214,6 +240,11 @@ erDiagram
     users ||--o{ chats : has
     chats ||--o{ messages : contains
     chats |o--o| confirmations : "waits for a yes to"
+    users ||--o{ group_orders : hosts
+    group_orders ||--o{ group_friends : "is joined by"
+    group_friends ||--o{ group_items : picked
+    group_orders |o--o| orders : "ends in"
+    dishes ||--o{ group_items : "is in"
     restaurants ||--|{ dishes : serves
     dishes ||--o{ cart_items : "is in"
     dishes ||--o{ order_items : "is in"
@@ -222,6 +253,7 @@ erDiagram
 
 - **Ownership is part of the key.** Confirmations, orders, order items and chats are all stored under `(user_id, id)`. The code can't look one up without saying whose it is, so another shopper's order id simply isn't found.
 - **One restaurant per cart** is enforced by foreign keys: a cart item must point to a dish from the cart's own restaurant.
+- **One group order at a time per host**, enforced by a unique index on the ones still running.
 - **An order keeps its own copy** of names, prices and the address, so a later menu or profile change doesn't rewrite history.
 - **Two more tables count things.** `rate_windows` holds recent requests per caller, and `daily_calls` holds the model calls used today. They are in the database so the limits still hold with more than one server.
 - **Restaurants and dishes** are loaded from `data/` at the first start, with the dataset's ids unchanged.
@@ -263,7 +295,8 @@ The web page follows an order over server-sent events. Each connection starts wi
 - **An app is allowed in** only by the signed-in person, on Twiggy's own page, which other sites can't frame. Return addresses must be `https`, this computer, or the app's own link. Ones that run code or open files are refused.
 - **`/mcp`** accepts only bearer tokens, checks the Host header, and removes the credentials before passing the request on.
 - **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input.
-- **Rate limits** cover sign-up, login, test tokens, connecting an app, chat and order tracking.
+- **A group's link** is 16 random bytes and works for twelve hours. A friend's cookie holds 32 more, stored as a hash. The link can't show an address, a budget or an allergy.
+- **Rate limits** cover sign-up, login, test tokens, connecting an app, group orders, chat and order tracking.
 - **Inputs** are size-limited and typed. Unknown fields are refused.
 
 ## Where it runs
@@ -298,6 +331,8 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 - **A chat waits after a crash.** If the server dies in the middle of an answer, that chat accepts the next message only after 90 seconds. Orders and carts are not affected, and a new chat works at once.
 - **Voice has been checked in Chrome only.** The rest of the page has been used in Chrome and Firefox. Nobody has tried Safari yet.
 - **It is one small server.** Up to 200 people can wait for Genie's answer at the same moment before a new visitor has to wait too. It has been tried with 100.
+- **Whoever has a group's link can join** until the host opens the bill, up to twelve people. The host sees every name and can remove anyone, and the limit for each friend caps the damage.
+- **A group order is paid by the host.** The bill shows what each person picked, but nobody is asked for their share.
 - **Distance is measured from the city centre.** The address is a line of text and isn't turned into coordinates.
 - **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
 - **Accounts are basic.** There is no email check, password reset or second factor.
@@ -315,6 +350,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/connect.py`, `app/api/connect.py` | Letting an assistant's app in: registering, the Allow page, tokens and disconnecting |
 | `app/guardrails.py` | Diet, allergy, money, opening and hidden-instruction rules |
 | `app/services/orders.py` | Preview, confirmation, waiting for the shopper's yes, placing, tracking and cancelling |
+| `app/services/group.py`, `app/api/group.py`, `app/web/group/` | Group orders: the link, the friends, their rules and picks, and the page they see |
 | `app/services/search.py`, `app/services/phrases.py` | Search, and reading a whole sentence such as "no nuts, under 300" |
 | `app/hindi.py` | Hindi script to the Latin spellings the rules know |
 | `app/agent/loop.py` | Genie's loop |

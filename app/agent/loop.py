@@ -17,6 +17,8 @@ MAX_CALLS = 8
 TURN_SECONDS = 55
 _CART_TOOLS = {"view_cart", "add_to_cart", "update_cart_item", "clear_cart"}
 _NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "do": 2, "teen": 3}
+_TOGETHER = re.compile(r"\bgroup order|\border(?:ing)? (?:together|with (?:my |some |the )?(?:friends|colleagues|"
+                       r"family|team|roommates|flatmates))\b|\b(?:doston?|friends) ke sa{1,2}th order\b")
 _USUAL = re.compile(r"\b(?:my|the) usual\b|^usual\b|\bsame (?:as last time|order again)\b|"
                     r"\b(?:repeat|reorder)\b.*\b(?:order|last|usual)\b|\b(?:wahi|hamesha) wala\b")
 
@@ -189,7 +191,8 @@ class Genie:
         else:
             yield event("cart", **data["cart"])
             if self.hindi:
-                items = ", ".join(f"{i['quantity']} × {i['name']}" for i in data["cart"]["items"])
+                items = ", ".join(f"{i['quantity']} × {i['name']}" + (f" ({i['person']})" if i["person"] else "")
+                                  for i in data["cart"]["items"])
                 data["message_for_user"] = (
                     f"{items} ka total ₹{data['total']} hai. {data['deliver_to']} par delivery "
                     f"lagbhag {data['eta_minutes']} minute mein hogi."
@@ -231,6 +234,8 @@ class Genie:
         if "error" in cart:
             yield from self.say(cart["error"]["message"])
             return True
+        # In a group order the cart also holds friends' dishes. Only they can change those.
+        own = [item for item in cart["items"] if not item["person"]]
         if not cart["items"]:
             self.asked = True
             question = "Your cart is empty. Which dish did you mean?"
@@ -243,7 +248,13 @@ class Genie:
             yield from self.say("Which dish should I swap it for?")
             return True
         target = (remove or swap)[1] if not quantity else ""
-        items = [item for item in cart["items"] if target in item["name"].casefold()]
+        items = [item for item in own if target in item["name"].casefold()]
+        theirs = next((item["person"] for item in cart["items"] if item["person"] and target
+                       and target in item["name"].casefold()), None)
+        if not items and theirs:
+            yield from self.say(f"{theirs} picked that one, so only {theirs} can change it. "
+                                f"In your cart you can take {theirs} off the order.")
+            return True
         if len(items) != 1:
             if len(items) > 1 and not self.turn.asked:
                 self.asked = True
@@ -286,6 +297,21 @@ class Genie:
             yield from self.show_preview((yield from self.tool("preview_order")))
         else:
             yield from self.say("Cart ab khaali hai." if self.hindi else "Your cart is now empty.")
+        return True
+
+    def _with_friends(self):
+        """The link is made in the cart by the shopper, so tell them where. No tool can do it for them."""
+        if not _TOGETHER.search(self.turn.message.casefold()):
+            return False
+        cart = yield from self.tool("view_cart")
+        if self.hindi:
+            first = "" if cart.get("items") else "Pehle ek dish add karein, dost usi restaurant se chunenge. "
+            yield from self.say(f"{first}Cart mein \"Order with friends\" dabayein aur link bhejein. Har dost apni "
+                                "allergy batakar apni dish khud chunega. Bill ek hi aayega, aapke paas.")
+        else:
+            first = "" if cart.get("items") else "Add one dish first, because everyone picks from the same restaurant. "
+            yield from self.say(f"{first}Press \"Order with friends\" in your cart and send the link. Each friend says "
+                                "what they can't eat and picks their own dishes. You get one bill.")
         return True
 
     def _usual(self, usual: dict | None):
@@ -426,6 +452,8 @@ class Genie:
         if (yield from self._edit()):
             return
         if (yield from self._usual(profile["usual"])):
+            return
+        if (yield from self._with_friends()):
             return
         if self._wants_bill() and (yield from self._bill()):
             return

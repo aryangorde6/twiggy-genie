@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import timedelta
 from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 from typing import Annotated, Literal
@@ -94,7 +95,7 @@ def client_ip(request: Request) -> str:
     return peer
 
 
-def _limit(action: str, per_minute: int):
+def limit(action: str, per_minute: int):
     def check(request: Request) -> None:
         ip = client_ip(request)
         with request.app.state.sessions.begin() as db:
@@ -105,7 +106,7 @@ def _limit(action: str, per_minute: int):
     return Depends(check)
 
 
-def _check_origin(request: Request, *, required: bool) -> None:
+def check_origin(request: Request, *, required: bool) -> None:
     origins = request.headers.getlist("origin")
     expected = origin(request)
     if (required or origins) and origins != [expected]:
@@ -117,7 +118,7 @@ def cookie_user(request: Request, db: Database) -> int:
     if uid is None:
         raise HTTPException(401, "Sign in required.")
     if request.method != "GET":
-        _check_origin(request, required=True)
+        check_origin(request, required=True)
     return uid
 
 
@@ -145,16 +146,18 @@ def _shopper(request: Request, _: Annotated[object, Depends(_bearer)]) -> int:
 Shopper = Annotated[int, Depends(_shopper)]
 
 
-def _sign_in(db: Session, user: User, request: Request, response: Response) -> dict:
+def set_secret(request: Request, response: Response, name: str, value: str, lives: timedelta, path: str = "/") -> None:
+    """A cookie that scripts can't read, other sites can't send along, and only HTTPS carries."""
     external = urlsplit(request.app.state.settings.public_url or str(request.url))
     local_http = external.scheme == "http" and external.hostname in (
         "localhost", "127.0.0.1", "::1",
     )
-    response.set_cookie(
-        auth.COOKIE_NAME, auth.issue_token(db, user.id, "web"),
-        max_age=int(auth.LIFETIMES["web"].total_seconds()),
-        httponly=True, secure=not local_http, samesite="lax",
-    )
+    response.set_cookie(name, value, max_age=int(lives.total_seconds()), path=path,
+                        httponly=True, secure=not local_http, samesite="lax")
+
+
+def _sign_in(db: Session, user: User, request: Request, response: Response) -> dict:
+    set_secret(request, response, auth.COOKIE_NAME, auth.issue_token(db, user.id, "web"), auth.LIFETIMES["web"])
     response.headers["Cache-Control"] = "no-store"
     return get_my_profile(db, user.id)
 
@@ -165,7 +168,7 @@ def _address(user: User, city: str, address: str | None) -> None:
     user.address_text = address or f"{city} centre"
 
 
-@router.post("/eval/token", dependencies=[_limit("eval", 60)])
+@router.post("/eval/token", dependencies=[limit("eval", 60)])
 def eval_token(body: EvalProfile, db: Database, response: Response):
     user = User(is_eval=True, diet=body.diet, allergens=body.allergens, budget=body.budget)
     _address(user, body.city, None)
@@ -175,9 +178,9 @@ def eval_token(body: EvalProfile, db: Database, response: Response):
     return {"token": auth.issue_token(db, user.id, "eval")}
 
 
-@router.post("/signup", dependencies=[_limit("signup", 10)])
+@router.post("/signup", dependencies=[limit("signup", 10)])
 def signup(body: Signup, request: Request, response: Response, db: Database):
-    _check_origin(request, required=False)
+    check_origin(request, required=False)
     user = User(
         email=body.email, password_hash=auth.hash_password(body.password.get_secret_value()),
         name=body.name, diet=body.diet, allergens=body.allergens, budget=body.budget,
@@ -191,9 +194,9 @@ def signup(body: Signup, request: Request, response: Response, db: Database):
     return _sign_in(db, user, request, response)
 
 
-@router.post("/login", dependencies=[_limit("login", 10)])
+@router.post("/login", dependencies=[limit("login", 10)])
 def login(body: Login, request: Request, response: Response, db: Database):
-    _check_origin(request, required=False)
+    check_origin(request, required=False)
     uid = auth.login(request.app.state.sessions, body.email, body.password.get_secret_value())
     if uid is None:
         raise HTTPException(401, "Invalid email or password.")

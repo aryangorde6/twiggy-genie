@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, object_session
 from app import config
 from app.geo import haversine_km, travel_minutes
 from app.guardrails import allergen_conflicts, avoided, dish_safety, taking_orders
-from app.models import Dish, Restaurant, User
+from app.models import Dish, GroupFriend, Restaurant, User
 
 MESSAGES = {
     "CART_EMPTY": "Your cart is empty.",
@@ -25,6 +25,8 @@ MESSAGES = {
     "DECLINED": "The shopper did not say yes. Nothing was ordered.",
     "CART_CHANGED": "Your cart or delivery details changed. Preview again.",
     "CANNOT_CANCEL": "This order can no longer be cancelled.",
+    "GROUP_CLOSED": "This group order takes no more changes.",
+    "OVER_LIMIT": "This goes over the limit for each friend.",
 }
 
 
@@ -66,16 +68,21 @@ def chat_exclusions(db: Session | None) -> frozenset[str]:
     return db.info.get("exclusions", frozenset()) if db else frozenset()
 
 
-def unsafe_reasons(user: User, dish: Dish) -> list[str]:
-    reasons = dish_safety(
-        user.diet, user.allergens, dish.veg_type, dish.jain_friendly, dish.allergens, dish.name,
+def rule_conflicts(person: User | GroupFriend, dish: Dish) -> list[str]:
+    """What this person's own diet and allergies say about a dish."""
+    return dish_safety(
+        person.diet, person.allergens, dish.veg_type, dish.jain_friendly, dish.allergens, dish.name,
     )
+
+
+def unsafe_reasons(user: User | GroupFriend, dish: Dish) -> list[str]:
+    reasons = rule_conflicts(user, dish)
     if avoided(chat_exclusions(object_session(user)), dish.allergens, dish.name):
         reasons.append("AVOIDED_IN_CHAT")
     return reasons
 
 
-def refusal_message(user: User, dish: Dish, code: str) -> str:
+def refusal_message(user: User | GroupFriend, dish: Dish, code: str) -> str:
     if code == "ALLERGEN_CONFLICT":
         conflicts = allergen_conflicts(user.allergens, dish.allergens, dish.name)
         return f"{dish.name} conflicts with your allergens: {', '.join(conflicts)}."

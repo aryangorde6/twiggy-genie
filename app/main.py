@@ -14,7 +14,7 @@ from starlette.staticfiles import StaticFiles
 
 from app.agent.llm import Model, configured_model
 from app.agent.prompts import load_rules
-from app.api import accounts, chat, commerce, connect
+from app.api import accounts, chat, commerce, connect, group
 from app.api.headers import SecretsStayOut, SecurityHeaders, docs_page
 from app.config import Settings, settings
 from app.db import SessionLocal
@@ -57,6 +57,7 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
     app.include_router(commerce.router)
     app.include_router(chat.router)
     app.include_router(connect.router)
+    app.include_router(group.router)
     app.router.routes.extend(connect.app_routes)
     app.add_api_route("/docs", docs_page, include_in_schema=False)
     endpoint = BearerEndpoint(sessions)

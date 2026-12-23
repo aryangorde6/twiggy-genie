@@ -15,7 +15,8 @@ from app.tools import TOOLS
 from tests.live import running_server
 
 WEB = Path(__file__).parents[1] / "app/web"
-PAGES = {"/": WEB / "index.html", "/break/": WEB / "break/index.html", "/connect/": WEB / "connect/index.html", "/yes/": WEB / "yes/index.html"}
+PAGES = {"/": WEB / "index.html", "/break/": WEB / "break/index.html", "/connect/": WEB / "connect/index.html", "/yes/": WEB / "yes/index.html",
+         "/group/": WEB / "group/index.html"}
 SCRIPTS = sorted(WEB.rglob("*.js"))
 DISHES = json.loads((WEB.parents[1] / "data/dishes.json").read_text(encoding="utf-8"))
 

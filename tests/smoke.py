@@ -59,7 +59,7 @@ def main() -> None:
             failed.append(name)
 
     wait_until_up(base)
-    for path in ("/", "/break/", "/docs", "/connect/", "/yes/"):
+    for path in ("/", "/break/", "/docs", "/connect/", "/yes/", "/group/"):
         status, headers, _ = fetch(base + path)
         check(f"{path} opens with its security headers", status == 200 and "Content-Security-Policy" in headers, status)
 
@@ -71,6 +71,8 @@ def main() -> None:
     guarded, server = (json.loads(fetch(url)[2]) for url in (where, f"{base}/.well-known/oauth-authorization-server"))
     check("the sign-in address is this server's own", guarded["resource"] == f"{base}/mcp"
           and guarded["authorization_servers"] == [server["issuer"]] == [base], (guarded, server))
+    status, _, text = fetch(f"{base}/api/groups/{'x' * 22}")
+    check("a made-up group link leads nowhere", status == 404 and "NOT_FOUND" in text, (status, text))
     status, _, text = fetch(f"{base}/api/eval/token", PROFILE)
     if status != 200:
         sys.exit(f"No test token: {status} {text[:300]}")

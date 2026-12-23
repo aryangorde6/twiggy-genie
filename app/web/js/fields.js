@@ -41,6 +41,13 @@ export function readProfile(form) {
   };
 }
 
+const pill = (type, name, value, label, checked) => h("label", {}, h("input", { type, name, value, checked }), label);
+// "Everything" first, because it is the only choice that hides nothing from someone who never looks here.
+export const dietPills = (chosen) => Object.entries({ nonveg: "", ...DIETS })
+  .map(([value, label]) => pill("radio", "diet", value, value === "nonveg" ? "Everything" : label, value === chosen));
+export const allergenPills = (chosen) => Object.entries(ALLERGENS)
+  .map(([value, label]) => pill("checkbox", "allergens", value, label, chosen.includes(value)));
+
 // Run a form's request once at a time and show the reason when it fails.
 export function onSubmit(form, action) {
   form.addEventListener("submit", async (event) => {

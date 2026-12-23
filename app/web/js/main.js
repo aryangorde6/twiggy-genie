@@ -57,7 +57,7 @@ function signedOut() {
   stopDemo();
   stopFollowingAll();
   sessionStorage.clear();
-  update({ profile: null, cart: null });
+  update({ profile: null, cart: null, group: null });
   delete document.body.dataset.view;
   history.replaceState(null, "", "/");
   document.title = "Twiggy Genie: order food by chatting";

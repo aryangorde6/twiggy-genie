@@ -41,8 +41,8 @@ def test_same_name_different_ids_prices_and_longest_prep(db, make_user):
     add_to_cart(db, uid, "D0003", 2)
     cart = add_to_cart(db, uid, "D0004")
     assert cart["items"] == [
-        {"dish_id": "D0003", "name": "Rava Upma", "quantity": 2, "unit_price": 343, "line_total": 686},
-        {"dish_id": "D0004", "name": "Rava Upma", "quantity": 1, "unit_price": 286, "line_total": 286},
+        {"dish_id": "D0003", "name": "Rava Upma", "quantity": 2, "unit_price": 343, "line_total": 686, "person": None},
+        {"dish_id": "D0004", "name": "Rava Upma", "quantity": 1, "unit_price": 286, "line_total": 286, "person": None},
     ]
     assert cart["total"] == 972 and cart["eta_minutes"] == 48
     assert "over budget" in cart["warnings"]

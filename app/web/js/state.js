@@ -1,6 +1,6 @@
 // What every part of the page shares. The server owns all of it. This is only the latest copy.
 
-export const state = { profile: null, cart: null };
+export const state = { profile: null, cart: null, group: null };
 const watchers = [];
 
 export function update(changes) {

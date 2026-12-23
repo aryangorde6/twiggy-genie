@@ -1,9 +1,8 @@
 import { accountForms, signUp } from "./account.js";
 import { send } from "./chat.js";
 import { ASHA, playDemo } from "./demo.js";
-import { ALLERGENS, DIETS, h } from "./dom.js";
-import { showExample } from "./example.js";
-import { onSubmit } from "./fields.js";
+import { showExample, showShared } from "./example.js";
+import { allergenPills, dietPills, onSubmit } from "./fields.js";
 import { setTable } from "./table.js";
 
 function throwaway({ name = "Guest", diet, allergens, city = "Bengaluru", budget = 500 }) {
@@ -16,12 +15,8 @@ function throwaway({ name = "Guest", diet, allergens, city = "Bengaluru", budget
 function setUpWish(onSignedIn) {
   const form = document.getElementById("wish");
   const craving = document.getElementById("craving");
-  const pill = (type, name, value, label, checked) => h("label", {}, h("input", { type, name, value, checked }), label);
-  // "Everything" first, because it is the only choice that hides nothing from someone who never looks here.
-  document.getElementById("wish-diet").append(...Object.entries({ nonveg: "", ...DIETS })
-    .map(([value, label]) => pill("radio", "diet", value, value === "nonveg" ? "Everything" : label, value === "nonveg")));
-  document.getElementById("wish-allergens").append(...Object.entries(ALLERGENS)
-    .map(([value, label]) => pill("checkbox", "allergens", value, label)));
+  document.getElementById("wish-diet").append(...dietPills("nonveg"));
+  document.getElementById("wish-allergens").append(...allergenPills([]));
 
   const rules = () => {
     const data = new FormData(form);
@@ -44,6 +39,7 @@ function setUpWish(onSignedIn) {
 export function setUpWelcome(onSignedIn) {
   setUpWish(onSignedIn);
   showExample(document.getElementById("example"));
+  showShared(document.getElementById("shared"));
   document.getElementById("endpoint").textContent = `${location.origin}/mcp`;
   document.getElementById("account").append(...accountForms(onSignedIn).flat());
 

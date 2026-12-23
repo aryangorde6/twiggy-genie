@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.guardrails import taking_orders, untrusted_description
-from app.models import Dish, Restaurant, User
+from app.models import Dish, GroupFriend, Restaurant, User
 from app.services import common
 
 
@@ -26,7 +26,7 @@ def restaurant_info(restaurant: Restaurant, distance: float, at: datetime) -> di
     }
 
 
-def dish_info(user: User, dish: Dish, travel: int) -> dict:
+def dish_info(user: User | GroupFriend, dish: Dish, travel: int) -> dict:
     reasons = common.unsafe_reasons(user, dish)
     return {
         "id": dish.id,

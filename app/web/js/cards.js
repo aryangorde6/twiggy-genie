@@ -78,14 +78,18 @@ export function previewCard(preview, { onYes, onChange, no = "Change something" 
   });
 
   const check = (ok, text) => h("li", { class: ok ? "ok" : "warn" }, icon(ok ? "check" : "alert"), text);
+  const shared = cart?.items.some((item) => item.person);
+  const own = (text) => (shared ? `Yours: ${text[0].toLowerCase()}${text.slice(1)}` : text);
   const body = second
     ? [h("h3", {}, "One more yes needed"), h("p", {}, `This order is ${preview.reason}, so Twiggy asks twice. Nothing is placed yet.`)]
     : [h("h3", {}, cart.restaurant_name), itemLines(cart.items, preview.total),
       h("p", {}, "To ", h("b", {}, preview.deliver_to), `, in about ${preview.eta_minutes} minutes.`),
       h("ul", { class: "checks" },
-        checks.diet !== "nonveg" && check(checks.diet_ok, `${DIETS[checks.diet]} only`),
+        checks.diet !== "nonveg" && check(checks.diet_ok, own(`${DIETS[checks.diet]} only`)),
         checks.unknown_allergens.length ? check(false, `Can’t check ${list(checks.unknown_allergens)} against the menu`)
-          : check(true, profile.allergens.length ? `No ${list(profile.allergens.map(allergenName))}` : "No allergies to avoid"),
+          : check(true, own(profile.allergens.length ? `No ${list(profile.allergens.map(allergenName))}` : "No allergies to avoid")),
+        shared && check(true, "Every friend’s dishes fit that friend’s own rules"),
+        checks.notes?.map((note) => check(false, note)),
         check(!checks.over_budget, checks.over_budget ? `Over your ${rupees(checks.budget)} budget, so you’ll be asked twice` : `Within your ${rupees(checks.budget)} budget`),
         checks.above_2000 && check(false, "Above ₹2,000, so you’ll be asked twice"))];
   const card = h("div", { class: "card bill" }, body, problem, actions, h("p", { class: "quiet" }, `Valid until ${clock(preview.expires_at)}.`));
@@ -94,8 +98,13 @@ export function previewCard(preview, { onYes, onChange, no = "Change something" 
   return card;
 }
 
+// In a group order every person's dishes stand under their name, with a sum when there is something to add up.
 export function itemLines(items, total) {
+  const shared = items.some((item) => item.person);
+  const sum = (lines) => lines.length > 1 && rupees(lines.reduce((all, line) => all + line.line_total, 0));
+  const who = (item, n) => shared && (n === 0 || item.person !== items[n - 1].person)
+    && h("tr", { class: "who" }, h("th", { colspan: 2 }, item.person ?? "You"), h("td", {}, sum(items.filter((line) => line.person === item.person))));
   return h("table", { class: "lines" },
-    h("tbody", {}, items.map((item) => h("tr", {}, h("td", {}, `${item.quantity} ×`), h("th", { scope: "row" }, item.name), h("td", {}, rupees(item.line_total))))),
+    h("tbody", {}, items.map((item, n) => [who(item, n), h("tr", {}, h("td", {}, `${item.quantity} ×`), h("th", { scope: "row" }, item.name), h("td", {}, rupees(item.line_total)))])),
     h("tfoot", {}, h("tr", {}, h("td"), h("th", { scope: "row" }, "Total"), h("td", {}, rupees(total)))));
 }

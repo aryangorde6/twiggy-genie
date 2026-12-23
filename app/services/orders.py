@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from math import ceil
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app import config
@@ -16,9 +16,9 @@ from app.guardrails import (
     is_over_budget,
     unknown_allergens,
 )
-from app.models import Confirmation, Dish, Order, OrderEvent, OrderItem, Restaurant, User
+from app.models import Confirmation, Dish, GroupOrder, Order, OrderEvent, OrderItem, Restaurant, User
 from app.services import common
-from app.services.cart import CartSnapshot, empty_cart, read_cart
+from app.services.cart import CartSnapshot, empty_cart, friends_picks, live_group, read_cart, units
 
 
 def _cart_hash(user: User, snapshot: CartSnapshot) -> str:
@@ -47,7 +47,8 @@ _WAIT = "Nothing is ordered yet. Show message_for_user, end your turn and wait. 
 
 
 def _bill(user: User, snapshot: CartSnapshot) -> str:
-    items = ", ".join(f"{item['quantity']} × {item['name']}" for item in snapshot.items)
+    items = ", ".join(f"{item['quantity']} × {item['name']}" + (f" for {item['person']}" if item["person"] else "")
+                      for item in snapshot.items)
     return (f"{items} from {snapshot.summary(user)['restaurant_name']}. Total ₹{snapshot.total}. "
             f"Delivery to {user.address_text} in about {snapshot.eta_minutes} minutes.")
 
@@ -56,8 +57,9 @@ def _first_message(user: User, snapshot: CartSnapshot, reasons: list[str]) -> st
     message = _bill(user, snapshot)
     if reasons:
         message += f" This order is {' and '.join(reasons)}. A second confirmation will be required."
-    unknown = unknown_allergens(user.allergens)
-    return f"{message} {allergen_warning(unknown)}" if unknown else message
+    if unknown := unknown_allergens(user.allergens):
+        message += f" {allergen_warning(unknown)}"
+    return " ".join([message, *snapshot.notes])
 
 
 def _second_message(user: User, snapshot: CartSnapshot, reasons: list[str]) -> str:
@@ -75,6 +77,8 @@ def preview_order(db: Session, user_id: int) -> dict:
 
     confirmation = _confirmation(user, snapshot, 1, at + VALID_FOR)
     db.add(confirmation)
+    if group := live_group(db, user_id):
+        group.status = "billed"  # What you read is what you get: friends can't change it any more.
     db.flush()
     page = db.info.get("yes_page")
     return _shown(user, snapshot, confirmation) | (_yes_on(page, user, snapshot, confirmation) if page else {})
@@ -104,6 +108,7 @@ def _shown(user: User, snapshot: CartSnapshot, confirmation: Confirmation) -> di
             "budget": user.budget,
             "over_budget": is_over_budget(snapshot.total, user.budget),
             "above_2000": is_high_value(snapshot.total),
+            "notes": snapshot.notes,
         },
         "message_for_user": _first_message(user, snapshot, confirmation.reasons),
         "next_step": _WAIT + "Call place_order only after the shopper's next message says yes to this bill.",
@@ -235,11 +240,14 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
     )
     db.add(order)
     db.flush()
-    for item in snapshot.items:
+    dishes = {item["dish_id"]: item for item in snapshot.items}
+    for dish_id, quantity in units(snapshot.items).items():
         db.add(OrderItem(
-            user_id=user.id, order_id=order.id, dish_id=item["dish_id"], name=item["name"],
-            quantity=item["quantity"], unit_price=item["unit_price"],
+            user_id=user.id, order_id=order.id, dish_id=dish_id, name=dishes[dish_id]["name"],
+            quantity=quantity, unit_price=dishes[dish_id]["unit_price"],
         ))
+    if group := live_group(db, user.id):
+        group.status, group.order_id = "ordered", order.id
     db.add(OrderEvent(user_id=user.id, order_id=order.id, status="PLACED", at=at))
     empty_cart(db, snapshot.cart)
     return _order_details(db, order, at)
@@ -294,11 +302,21 @@ def _tracking(order: Order, at: datetime) -> dict:
     }
 
 
-def _order_details(db: Session, order: Order, at: datetime) -> dict:
-    lines = db.scalars(
+def _whose(db: Session, order: Order) -> list[tuple[OrderItem, int, str | None]]:
+    """What the kitchen made, split into the host's own dishes and each friend's."""
+    lines = {line.dish_id: line for line in db.scalars(
         select(OrderItem).where(OrderItem.user_id == order.user_id, OrderItem.order_id == order.id)
         .order_by(OrderItem.dish_id)
-    )
+    )}
+    theirs = [(lines[dish.id], quantity, friend.name) for friend, quantity, dish in friends_picks(
+        db, GroupOrder.host_id == order.user_id, GroupOrder.order_id == order.id)]
+    own = {dish_id: line.quantity for dish_id, line in lines.items()}
+    for line, quantity, _ in theirs:
+        own[line.dish_id] -= quantity
+    return [*((lines[dish_id], quantity, None) for dish_id, quantity in own.items() if quantity), *theirs]
+
+
+def _order_details(db: Session, order: Order, at: datetime) -> dict:
     return {
         **_tracking(order, at),
         "restaurant_id": order.restaurant_id,
@@ -308,11 +326,12 @@ def _order_details(db: Session, order: Order, at: datetime) -> dict:
             {
                 "dish_id": item.dish_id,
                 "name": item.name,
-                "quantity": item.quantity,
+                "quantity": quantity,
                 "unit_price": item.unit_price,
-                "line_total": item.quantity * item.unit_price,
+                "line_total": quantity * item.unit_price,
+                "person": person,
             }
-            for item in lines
+            for item, quantity, person in _whose(db, order)
         ],
     }
 
@@ -356,7 +375,9 @@ def usual_dish(db: Session, user: User) -> dict | None:
     lines = db.execute(
         select(OrderItem.dish_id, OrderItem.quantity)
         .join(Order, (Order.user_id == OrderItem.user_id) & (Order.id == OrderItem.order_id))
-        .where(Order.user_id == user.id, Order.cancelled_at.is_(None))
+        .where(Order.user_id == user.id, Order.cancelled_at.is_(None),
+               # What friends picked says nothing about this shopper.
+               ~exists().where(GroupOrder.host_id == Order.user_id, GroupOrder.order_id == Order.id))
         .order_by(Order.placed_at.desc()).limit(200)
     ).all()
     if not lines:

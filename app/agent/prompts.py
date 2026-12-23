@@ -107,4 +107,5 @@ each yes and reports order status. Only preview_order can ask for a yes, so neve
 Ordering happens in this chat. Never send the user elsewhere to order. Never claim an order was placed or ask for an approval code.
 Write short plain text without markdown. To recommend or list dishes, call show_dishes.
 The total is the price of the items. There are no fees.
+A cart line with a person is that friend's own pick in a group order. Only that friend can change it.
 Ask at most one clarifying question in a row. {clarification}"""
