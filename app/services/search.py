@@ -275,8 +275,8 @@ def search_restaurants(
         found = {word for dish, _ in matches
                  for word in (*words(dish.name), *words(candidates[dish.restaurant_id].cuisine))}
         missing = ", ".join(sorted(terms - found)[:5]) or "every word together"
-        note = (f"No dish {where} matched {missing}. These are the closest matches, "
-                "so ask before choosing one.")
+        # Basic mode shows this to the shopper, and an outside assistant decides by it.
+        note = f"No dish {where} matched {missing}. These are the closest matches, not the same thing."
     alternatives = []
     if not ranked:
         reasons = []

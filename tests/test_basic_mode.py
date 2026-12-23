@@ -98,3 +98,9 @@ def test_a_turn_that_runs_too_long_stops_calling_the_model(sessions, monkeypatch
     _, events = run(sessions, model, "masala dosa")
     assert data(events, "error")[0]["code"] == "MODEL_UNAVAILABLE" and not model.requests
     assert "Masala Dosa" in data(events, "text")[0]["text"]
+
+
+def test_a_close_match_is_not_sold_as_the_dish_asked_for(sessions):
+    _, events = run(sessions, Down(), "paneer biryani")
+    reply = data(events, "text")[0]["text"]
+    assert "matched biryani" in reply and "not the same thing" in reply and "ask" not in reply

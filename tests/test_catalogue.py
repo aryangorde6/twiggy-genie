@@ -220,7 +220,7 @@ def test_a_dish_named_with_a_place_is_the_dish_shown(db, make_user):
     assert len(shown(whole_menu)) == 3 and whole_menu["note"] is None
     # Not sold there. The menu is offered, and nobody has to guess why.
     other = search_restaurants(db, uid, query="masala dosa from Masala Point 100")
-    assert shown(other) and "at Masala Point 100 matched" in other["note"] and "ask" in other["note"]
+    assert shown(other) and "at Masala Point 100 matched" in other["note"] and "not the same" in other["note"]
 
 
 def test_an_allergy_at_a_named_place_offers_that_kitchens_safe_dishes(db, make_user):
