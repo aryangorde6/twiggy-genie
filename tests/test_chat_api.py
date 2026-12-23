@@ -89,6 +89,31 @@ def test_message_limit_and_daily_model_limit_are_separate():
         assert client.post("/api/chat", json={"message": "hello"}).status_code == 429
 
 
+def test_a_crowd_waiting_for_answers_does_not_hold_up_a_new_visitor():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, Semaphore
+
+    crowd, thinking, release = 45, Semaphore(0), Event()
+
+    class Slow(ScriptedModel):
+        def generate(self, *args):
+            thinking.release()
+            release.wait(20)
+            return Reply(text="Hello!")
+
+    settings = Settings(chat_messages_per_minute=crowd)
+    with running_server(Slow([]), settings) as (client, _), ThreadPoolExecutor(crowd) as people:
+        signup(client, "crowd@example.org")
+        answers = [people.submit(send, client, "what goes well with rain?") for _ in range(crowd)]
+        try:
+            for _ in range(crowd):
+                assert thinking.acquire(timeout=5)
+            assert client.get("/", timeout=2).status_code == 200
+        finally:
+            release.set()
+        assert all("text" in [name for name, _ in answer.result()] for answer in answers)
+
+
 def test_static_site_headers_with_fixture(monkeypatch):
     with TemporaryDirectory(dir=Path(__file__).parents[1]) as directory:
         root = Path(directory)

@@ -3,6 +3,7 @@ import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from anyio.to_thread import current_default_thread_limiter
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -21,6 +22,8 @@ from app.seed import initialize
 
 
 WEB = Path(__file__).with_name("web")
+# A chat keeps a thread while the model thinks. The usual 40 made visitor 41 wait to see the page.
+THREADS = 200
 # Python 3.12 has no name for this type, and a font served as unknown bytes is easy for a proxy to refuse.
 mimetypes.add_type("font/woff2", ".woff2")
 
@@ -29,6 +32,7 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
                model: Model | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        current_default_thread_limiter().total_tokens = THREADS
         with sessions() as db:
             await asyncio.to_thread(initialize, db.get_bind())
         manager = session_manager(sessions, options)
