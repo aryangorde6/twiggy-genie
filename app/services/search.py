@@ -96,7 +96,11 @@ def _lower(*limits: int | None) -> int | None:
 
 
 def _matches(rows, restaurants, terms, omitted, named):
-    """Prefer food matches, then a venue name, then the most matching food words."""
+    """Prefer food matches, then a venue name, then the most matching food words.
+
+    At a place the shopper named, the food they named comes first. If it isn't sold there, the
+    whole menu is offered and the caller says so.
+    """
     direct, venues = [], []
     best = -1
     for dish in rows:
@@ -115,7 +119,9 @@ def _matches(rows, restaurants, terms, omitted, named):
             direct.clear()
         if score == best:
             direct.append((dish, "dish" if terms <= dish_words else "cuisine"))
-    if named or (venues and best < len(terms)):
+    if named:
+        return (direct, best < len(terms)) if terms and direct else (venues, bool(terms))
+    if venues and best < len(terms):
         return venues, False
     return direct, bool(direct) and best < len(terms)
 
@@ -168,30 +174,36 @@ def search_restaurants(
     user = common.load_user(db, user_id)
     at = common.now()
     query, cuisine = to_latin(query or "").strip(), cuisine and to_latin(cuisine)
-    read = _read(query)
+    cuisine_words = {w for name in db.scalars(select(Restaurant.cuisine).distinct())
+                     for w in words(name)}
+    asked = {"dessert" if word in _SWEET else word for word in words(cuisine or "")}
+    wanted = _correct(asked - FILLERS, cuisine_words)
+    known = food_words(db)
+    if wanted and not wanted & cuisine_words and wanted <= known | _MODIFIERS:
+        # Assistants put a diet or a dish here too, such as "Vegetarian" or "Dosa". Read it as the request.
+        query, cuisine, asked, wanted = f"{query} {cuisine}".strip(), None, set(), set()
+    # Numbered venues are literal lookups. Never substitute a similar name.
+    named = _VENUE_NUMBER.search(query)
+    # "masala dosa from Masala Point 100" asks for a dosa. The words in the place's name are not food.
+    read = _read(f"{query[:named.start()]} {query[named.end():]}" if named else query)
     modifiers = read.modifiers
     # Saved allergies are counted below, so the reply can say how many dishes they ruled out.
     omitted = (read.left_out | common.chat_exclusions(db)) - set(normalize_allergens(user.allergens))
     max_price = _lower(max_dish_price, read.max_price)
     max_eta = _lower(max_eta_minutes, read.max_eta)
-    # Numbered venues are literal lookups. Never substitute a similar name.
-    named = _VENUE_NUMBER.search(query)
 
-    restaurants = select(Restaurant).where(func.lower(Restaurant.city) == user.city.lower())
-    if min_rating is not None:
-        restaurants = restaurants.where(Restaurant.rating >= min_rating)
-    in_city = {r.id: r for r in db.scalars(restaurants)}
-    cuisine_words = {w for name in db.scalars(select(Restaurant.cuisine).distinct())
-                     for w in words(name)}
-    asked = {"dessert" if word in _SWEET else word for word in words(cuisine or "")}
-    wanted = _correct(asked - FILLERS, cuisine_words)
+    everywhere = {r.id: r for r in db.scalars(
+        select(Restaurant).where(func.lower(Restaurant.city) == user.city.lower()))}
+    in_city = {rid: r for rid, r in everywhere.items() if min_rating is None or r.rating >= min_rating}
+    # The place the shopper named, whatever cuisine an assistant guessed from its name.
+    venue = next((r for r in everywhere.values() if set(words(named[0])) <= set(words(r.name))),
+                 None) if named else None
     candidates = in_city
-    if cuisine and (wanted or not asked):
+    if named:
+        candidates, cuisine, wanted = {rid: r for rid, r in in_city.items() if r is venue}, None, set()
+    elif cuisine and (wanted or not asked):
         candidates = {rid: r for rid, r in in_city.items()
                       if wanted and wanted <= set(words(r.cuisine))}
-    if named:
-        venue = set(words(named[0]))
-        candidates = {rid: r for rid, r in candidates.items() if venue <= set(words(r.name))}
 
     dishes = select(Dish).where(Dish.restaurant_id.in_(in_city.keys()))
     if "mild" in modifiers:
@@ -211,7 +223,6 @@ def search_restaurants(
 
     city_rows = list(db.scalars(dishes.order_by(Dish.prep_minutes, Dish.price, Dish.id)))
     rows = [dish for dish in city_rows if dish.restaurant_id in candidates]
-    known = food_words(db)
     terms = _correct(read.terms, cuisine_words | known)
     matches, partial = _matches(rows, candidates, terms, omitted, bool(named))
     # Do not substitute a namesake restaurant for a food absent in this city.
@@ -257,12 +268,15 @@ def search_restaurants(
             shown.add(choice)
 
     ranked = sorted(results.values(), key=lambda r: (-r["rating"], r["eta_minutes"], r["id"]))
+    # A shopper who named a place should hear about that place, not about the city.
+    where = f"at {venue.name}" if venue else f"in {user.city}"
     note = None
     if partial:
         found = {word for dish, _ in matches
                  for word in (*words(dish.name), *words(candidates[dish.restaurant_id].cuisine))}
         missing = ", ".join(sorted(terms - found)[:5]) or "every word together"
-        note = f"No dish in {user.city} matched {missing}. These are the closest matches."
+        note = (f"No dish {where} matched {missing}. These are the closest matches, "
+                "so ask before choosing one.")
     alternatives = []
     if not ranked:
         reasons = []
@@ -272,21 +286,29 @@ def search_restaurants(
             reasons.append("diet conflicts")
         if excluded["RESTAURANT_CLOSED"]:
             reasons.append("closed restaurants")
-        note = f"No matching dishes in {user.city} with these filters."
-        if named and not candidates:
+        note = f"No matching dishes {where} with these filters."
+        if named and not venue:
             note = f"Restaurant {named[0]} was not found in {user.city}."
+        elif venue and venue.id not in candidates:
+            note = f"{venue.name} is rated {venue.rating}, below the {min_rating} you asked for."
+        elif venue and venue.id in closed and not include_closed:
+            note = f"{venue.name} is closed right now."
         elif cheapest:
-            note = (f"Nothing matches at ₹{max_price} or less. "
+            note = (f"Nothing{f' {where}' if venue else ''} matches at ₹{max_price} or less. "
                     f"The cheapest is {cheapest.name} at ₹{cheapest.price}.")
         elif reasons:
-            note = f"No available matches in {user.city} due to " + ", ".join(reasons) + "."
+            note = f"No available matches {where} due to " + ", ".join(reasons) + "."
         if omitted:
             note += f" Left out as asked: {', '.join(sorted(omitted)).replace('_', ' ')}."
         open_rows = [dish for dish in city_rows if dish.restaurant_id not in closed]
-        alternatives = _alternatives(
-            db, user, open_rows, in_city, wanted, terms, omitted,
-            _lower(max_price, user.budget), max_eta,
-        )
+        limit_price = _lower(max_price, user.budget)
+        # Another dish from the same kitchen first, when it is one they named and it is open.
+        same_place = [dish for dish in open_rows if dish.restaurant_id in candidates] if venue else []
+        for choices in (same_place, open_rows):
+            alternatives = alternatives or _alternatives(
+                db, user, choices, in_city, wanted, terms, omitted, limit_price, max_eta)
+        if venue and alternatives and alternatives[0]["restaurant_id"] != venue.id:
+            note += " These are from other restaurants."
         if not alternatives and not cheapest and max_price is not None:
             unlimited = _alternatives(db, user, open_rows, in_city, wanted, terms, omitted,
                                       max(dish.price for dish in open_rows), max_eta) if open_rows else []

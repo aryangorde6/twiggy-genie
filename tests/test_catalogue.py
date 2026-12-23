@@ -205,3 +205,53 @@ def test_alternatives_stay_safe_in_price_and_close_in_kind(db, make_user):
     assert found["restaurants"] and found["alternatives"] == []
     pune = make_user(city="Pune").id
     assert "matched biryani" in search_restaurants(db, pune, query="paneer biryani")["note"]
+
+
+def shown(result):
+    return [dish["name"] for venue in result["restaurants"] for dish in venue["matching_dishes"]]
+
+
+def test_a_dish_named_with_a_place_is_the_dish_shown(db, make_user):
+    uid = make_user("Hyderabad").id
+    found = search_restaurants(db, uid, query="one chicken biryani from Masala Point 100")
+    assert [venue["id"] for venue in found["restaurants"]] == ["R100"]
+    assert shown(found) and all("Chicken Biryani" in name for name in shown(found))
+    whole_menu = search_restaurants(db, uid, query="whatever Masala Point 100 recommends")
+    assert len(shown(whole_menu)) == 3 and whole_menu["note"] is None
+    # Not sold there. The menu is offered, and nobody has to guess why.
+    other = search_restaurants(db, uid, query="masala dosa from Masala Point 100")
+    assert shown(other) and "at Masala Point 100 matched" in other["note"] and "ask" in other["note"]
+
+
+def test_an_allergy_at_a_named_place_offers_that_kitchens_safe_dishes(db, make_user):
+    uid = make_user("Pune", diet="veg", allergens=["peanut"]).id
+    result = search_restaurants(db, uid, query="peanut chikki from Chaat Point 23")
+    assert not result["restaurants"] and result["excluded"]["ALLERGEN_CONFLICT"]
+    assert "Chaat Point 23" in result["note"] and "allergen" in result["note"]
+    assert {dish["restaurant_name"] for dish in result["alternatives"]} == {"Chaat Point 23"}
+
+
+def test_a_place_that_cannot_serve_you_is_named_with_the_reason(db, make_user):
+    uid = make_user("Hyderabad").id
+    closed = search_restaurants(db, uid, query="biryani from Urban Junction 52", limit=1)
+    assert not closed["restaurants"] and closed["note"].startswith("Urban Junction 52 is closed right now.")
+    assert "other restaurants" in closed["note"] and closed["alternatives"]
+    rated = search_restaurants(db, uid, query="Masala Point 100", min_rating=4.9)
+    assert "rated" in rated["note"] and "not found" not in rated["note"]
+    pune = make_user("Pune", diet="veg").id
+    dear = search_restaurants(db, pune, query="Dosa House 41", max_dish_price=200)
+    assert "at Dosa House 41" in dear["note"] and "₹228" in dear["note"]
+    assert "other restaurants" in dear["note"]
+
+
+def test_a_cuisine_that_is_not_one_is_read_as_the_request(db, make_user):
+    uid = make_user("Bengaluru", diet="nonveg").id
+    veg = search_restaurants(db, uid, query="under 300", cuisine="Vegetarian")
+    assert veg["restaurants"]
+    assert all(d["veg_type"] == "veg" for r in veg["restaurants"] for d in r["matching_dishes"])
+    assert all("Dosa" in name for name in shown(search_restaurants(db, uid, cuisine="Dosa")))
+    assert not search_restaurants(db, uid, cuisine="Italian")["restaurants"]
+    # The place wins over a cuisine guessed from its name: Chaat Point 23 sells desserts.
+    pune = make_user("Pune", diet="veg").id
+    place = search_restaurants(db, pune, query="Chaat Point 23", cuisine="Street Food")
+    assert [(r["id"], r["matched_on"]) for r in place["restaurants"]] == [("R023", "restaurant_name")]
