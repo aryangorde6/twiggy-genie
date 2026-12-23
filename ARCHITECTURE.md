@@ -121,7 +121,7 @@ sequenceDiagram
 
 **Many apps can't show such a question.** For them `place_order` answers `waiting_for_yes` with a link to Twiggy's own page. The shopper opens it in their browser, sees the bill and presses yes. The page uses the shopper's own log-in, which the assistant doesn't have, so knowing the link is worth nothing to it. Once they have pressed yes, the same call returns the order it led to, so the assistant can say so and can't order twice.
 
-The bill's id stands after the `#` in the link. Browsers don't send that part, so it never appears in a log.
+The bill's id stands after the `#` in the link. Browsers don't send that part when they open a page. The page itself then asks for the bill by its id, and the server's access log leaves the id out (`SecretsStayOut` in `app/api/headers.py`).
 
 A personal token can't get around this through the web API either: `POST /api/orders` gives the same link, and Genie's chat, where a typed yes orders, doesn't accept such tokens. Only test tokens skip the question, because a script has nobody to ask.
 

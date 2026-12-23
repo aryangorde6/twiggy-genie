@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import logging
 import re
 
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -24,6 +25,17 @@ def docs_page() -> HTMLResponse:
     policy = CSP.replace("script-src 'self'", f"script-src {cdn} 'sha256-{digest}'")
     page.headers["Content-Security-Policy"] = policy.replace("style-src 'self'", f"style-src {cdn}")
     return page
+
+
+class SecretsStayOut(logging.Filter):
+    """A shared link and a bill's id are part of an address. The access log keeps the request without them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                re.sub(r"(/api/(?:groups|orders/preview)/)[^/?]+", r"\1...", part) if isinstance(part, str) else part
+                for part in record.args)
+        return True
 
 
 class SecurityHeaders:

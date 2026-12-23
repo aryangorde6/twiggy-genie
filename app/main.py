@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,7 +15,7 @@ from starlette.staticfiles import StaticFiles
 from app.agent.llm import Model, configured_model
 from app.agent.prompts import load_rules
 from app.api import accounts, chat, commerce, connect
-from app.api.headers import SecurityHeaders, docs_page
+from app.api.headers import SecretsStayOut, SecurityHeaders, docs_page
 from app.config import Settings, settings
 from app.db import SessionLocal
 from app.mcp_server import BearerEndpoint, session_manager
@@ -26,6 +27,7 @@ WEB = Path(__file__).with_name("web")
 THREADS = 200
 # Python 3.12 has no name for this type, and a font served as unknown bytes is easy for a proxy to refuse.
 mimetypes.add_type("font/woff2", ".woff2")
+logging.getLogger("uvicorn.access").addFilter(SecretsStayOut())
 
 
 def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settings,
