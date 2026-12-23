@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect an app · Twiggy Genie</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#4a0f4e">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/connect/connect.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">Twiggy Genie</a>
+  </header>
+  <noscript><p class="banner">Connecting an app needs JavaScript.</p></noscript>
+  <main id="main" class="page allow" tabindex="-1">
+    <div id="ask"></div>
+    <div class="account" id="account" hidden>
+      <div class="tabs" role="tablist" aria-label="Account">
+        <button type="button" role="tab" id="tab-login" aria-controls="login" aria-selected="true">Log in</button>
+        <button type="button" role="tab" id="tab-signup" aria-controls="signup" aria-selected="false" tabindex="-1">Sign up</button>
+      </div>
+      <form id="login" role="tabpanel" aria-labelledby="tab-login">
+        <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        <p class="problem" role="alert" hidden></p>
+        <button class="primary">Log in</button>
+      </form>
+      <form id="signup" role="tabpanel" aria-labelledby="tab-signup" hidden>
+        <label>Name <span class="optional">optional</span> <input name="name" autocomplete="name" maxlength="100"></label>
+        <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+        <label>Password <span class="optional">8 characters or more</span> <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="256" required></label>
+        <div data-profile-fields></div>
+        <p class="problem" role="alert" hidden></p>
+        <button class="primary">Create account</button>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

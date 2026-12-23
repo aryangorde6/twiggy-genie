@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import auth
+from app.connect import origin
 from app.geo import CITY_CENTRES, canonical_city
 from app.guardrails import normalize_allergens
 from app.models import User
@@ -106,7 +107,7 @@ def _limit(action: str, per_minute: int):
 
 def _check_origin(request: Request, *, required: bool) -> None:
     origins = request.headers.getlist("origin")
-    expected = request.app.state.settings.public_url or f"{request.url.scheme}://{request.url.netloc}"
+    expected = origin(request)
     if (required or origins) and origins != [expected]:
         raise HTTPException(403, "Invalid request origin.")
 

@@ -1,12 +1,10 @@
-import { api } from "./api.js";
+import { setUpAccount, signUp } from "./account.js";
 import { send } from "./chat.js";
 import { ASHA, playDemo } from "./demo.js";
 import { ALLERGENS, DIETS, h } from "./dom.js";
 import { showExample } from "./example.js";
-import { onSubmit, profileFields, readProfile } from "./fields.js";
+import { onSubmit } from "./fields.js";
 import { setTable } from "./table.js";
-
-const signUp = (account) => api("/signup", { method: "POST", body: account });
 
 function throwaway({ name = "Guest", diet, allergens, city = "Bengaluru", budget = 500 }) {
   // Nobody signs in to this account again, so its password is random and never shown.
@@ -47,9 +45,7 @@ export function setUpWelcome(onSignedIn) {
   setUpWish(onSignedIn);
   showExample(document.getElementById("example"));
   document.getElementById("endpoint").textContent = `${location.origin}/mcp`;
-  const login = document.getElementById("login");
-  const signup = document.getElementById("signup");
-  signup.querySelector("[data-profile-fields]").replaceWith(...profileFields());
+  setUpAccount(onSignedIn);
 
   const watch = document.getElementById("watch");
   const problem = document.getElementById("watch-problem");
@@ -67,35 +63,4 @@ export function setUpWelcome(onSignedIn) {
     }
   });
   watch.disabled = false;
-
-  onSubmit(login, async (data) => {
-    const body = { email: data.get("email"), password: data.get("password") };
-    onSignedIn(await api("/login", { method: "POST", body }));
-    login.reset();
-  });
-  onSubmit(signup, async (data) => {
-    const account = { ...readProfile(signup), email: data.get("email"), password: data.get("password") };
-    if (data.get("name").trim()) account.name = data.get("name").trim();
-    onSignedIn(await signUp(account));
-    signup.reset();
-  });
-
-  const tabs = [...document.querySelectorAll("[role=tab]")];
-  const select = (chosen) => {
-    for (const tab of tabs) {
-      const on = tab === chosen;
-      tab.setAttribute("aria-selected", on);
-      tab.tabIndex = on ? 0 : -1;
-      document.getElementById(tab.getAttribute("aria-controls")).hidden = !on;
-    }
-  };
-  tabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => select(tab));
-    tab.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      const next = tabs[(index + 1) % tabs.length];
-      select(next);
-      next.focus();
-    });
-  });
 }

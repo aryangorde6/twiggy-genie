@@ -369,6 +369,22 @@ pre { padding: .875rem; border-radius: var(--radius); background: var(--ink); co
 .page section { margin-top: 1rem; padding-top: 1.75rem; border-top: 1px solid var(--line); }
 .page section > button { justify-self: start; }
 .page section > div:empty { display: none; }
+.copyable { display: flex; gap: .5rem; align-items: end; }
+.copyable label { flex: 1; min-width: 0; }
+.apps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .75rem 0; border-top: 1px solid var(--line); }
+.page details { display: grid; }
+.page details[open] > :not(summary) { margin-top: 1rem; }
+.page summary { width: fit-content; color: var(--link); font-weight: 600; cursor: pointer; }
+
+/* Letting an app in */
+.allow { max-width: 36rem; }
+#ask { display: grid; gap: 1.125rem; justify-items: start; }
+#ask h1:focus { outline: none; }
+.terms { display: grid; gap: .625rem; }
+.terms li { display: flex; gap: .625rem; }
+.terms .icon { margin-top: .1875rem; color: var(--safe); }
+.terms .stop { color: var(--stop); }
+.back { padding: .875rem 1rem; border-radius: var(--radius); background: var(--panel); }
 
 /* Try to break it */
 code { padding: .0625rem .3125rem; border-radius: 5px; background: var(--panel); font: .875em ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }

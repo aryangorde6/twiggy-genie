@@ -12,6 +12,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
+from app import connect
 from app.auth import valid_token
 from app.config import Settings
 from app.services import common, orders
@@ -123,16 +124,22 @@ class BearerEndpoint:
             return None
         with self.sessions() as db:
             found = valid_token(db, token, ("eval", "mcp"))
-            return (found.user_id, found.kind) if found else None
+            if found:
+                return found.user_id, found.kind
+            uid = connect.token_owner(db, token)
+            return (uid, "mcp") if uid else None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         request = Request(scope)
         headers = request.headers.getlist("authorization")
         owner = await asyncio.to_thread(self._owner, headers[0]) if len(headers) == 1 else None
         if owner is None:
+            # An app that can connect by itself starts from this address.
+            where = f"{connect.origin(request)}/.well-known/oauth-protected-resource/mcp"
             response = JSONResponse(
                 {"error": {"code": "UNAUTHORIZED", "message": "Valid bearer token required."}},
-                status_code=401, headers={"WWW-Authenticate": "Bearer"},
+                status_code=401,
+                headers={"WWW-Authenticate": f'Bearer resource_metadata="{where}", scope="{connect.SCOPE}"'},
             )
             await response(scope, receive, send)
             return

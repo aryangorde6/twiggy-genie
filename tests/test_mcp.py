@@ -91,7 +91,7 @@ def test_rejects_missing_invalid_expired_and_revoked_tokens(live, caplog):
         for token in [None, "wrong", web, revoked, expired]:
             headers = {"Authorization": f"Bearer {token}"} if token else {}
             response = http.post(path, headers=headers, json={})
-            assert response.status_code == 401 and response.headers["www-authenticate"] == "Bearer"
+            assert response.status_code == 401 and response.headers["www-authenticate"].startswith("Bearer ")
         for method in ("GET", "DELETE"):
             assert http.request(method, path).status_code == 401
     if any(raw in caplog.text for raw in [web, revoked, expired]):

@@ -69,6 +69,41 @@ class ApiToken(Base):
     revoked: Mapped[bool] = mapped_column(default=False)
 
 
+class ConnectedApp(Base):
+    """An assistant's app that registered itself. Anyone can register one, so it proves nothing by itself."""
+
+    __tablename__ = "apps"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    details: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class Connection(Base):
+    """One person pressed Allow for one app. Every token below belongs to such a moment."""
+
+    __tablename__ = "connections"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    app_id: Mapped[str] = mapped_column(ForeignKey("apps.id"))
+    returns_to: Mapped[str]  # What the Allow page showed. The app's name is only what it calls itself.
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    revoked: Mapped[bool] = mapped_column(default=False)
+
+
+class ConnectionToken(Base):
+    __tablename__ = "connection_tokens"
+    __table_args__ = (CheckConstraint("kind IN ('code', 'access', 'refresh')"),)
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("connections.id"), index=True)
+    kind: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 class Restaurant(Base):
     __tablename__ = "restaurants"
 

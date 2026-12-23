@@ -3,8 +3,13 @@ import { h } from "./dom.js";
 import { onSubmit, profileFields, readProfile } from "./fields.js";
 import { state, update } from "./state.js";
 
+const copyable = (label, value) => {
+  const copy = h("button", { type: "button", onclick: async () => { await navigator.clipboard.writeText(value); copy.textContent = "Copied"; } }, "Copy");
+  return h("div", { class: "copyable" }, h("label", {}, label, h("input", { readonly: true, value })), copy);
+};
+
+// Everything on this page that talks to other apps. Each action reports its own failure in one place.
 function connection() {
-  const place = h("div", {});
   const problem = h("p", { class: "problem", role: "alert", hidden: true });
   const attempt = (work) => async () => {
     problem.hidden = true;
@@ -15,24 +20,44 @@ function connection() {
       problem.hidden = false;
     }
   };
+
+  const apps = h("div", { class: "apps" });
+  const listApps = async () => {
+    const { connections } = await api("/connections");
+    const day = (iso) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    apps.replaceChildren(connections.length
+      ? h("ul", {}, connections.map((mine) => h("li", {},
+        h("span", {}, h("strong", {}, mine.app), h("span", { class: "quiet" }, ` ${mine.returns_to}, since ${day(mine.connected_at)}`)),
+        h("button", { type: "button", "aria-label": `Disconnect ${mine.app}`, onclick: attempt(async () => {
+          await api(`/connections/${mine.id}/disconnect`, { method: "POST" });
+          await listApps();
+        }) }, "Disconnect"))))
+      : h("p", { class: "quiet" }, "No app is connected yet."));
+  };
+  attempt(listApps)();
+
+  const token = h("div", {});
   const create = attempt(async () => {
-    const { token } = await api("/mcp/token", { method: "POST" });
-    const copy = h("button", { type: "button", onclick: async () => { await navigator.clipboard.writeText(token); copy.textContent = "Copied"; } }, "Copy");
-    place.replaceChildren(h("label", {}, "Your token. It is shown only once.", h("input", { readonly: true, value: token })), copy);
+    token.replaceChildren(copyable("Your token. It is shown only once.", (await api("/mcp/token", { method: "POST" })).token));
   });
   const revoke = attempt(async () => {
     await api("/mcp/token/revoke", { method: "POST" });
-    place.replaceChildren(h("p", { role: "status" }, "All your tokens are revoked. Connected assistants can no longer order."));
+    token.replaceChildren(h("p", { role: "status" }, "All your tokens are revoked. An app that used one can no longer order."));
   });
   return h("section", {},
     h("h2", {}, "Order from another assistant"),
-    h("p", {}, "Any assistant that speaks MCP can use the same tools and the same checks. Add this address, with your token as the bearer token."),
+    h("p", {}, "Add this address where your assistant’s app lists its connectors or MCP servers. It brings you here to press Allow, and then orders with the same tools and the same checks."),
+    copyable("Address", `${location.origin}/mcp`),
+    h("h3", {}, "Connected apps"), apps,
     h("p", {}, "Before an order, Twiggy asks you for the yes in the assistant’s own app, where the AI can’t answer for you. An older app may not show that question. Then the AI passes your yes on, so read what it says it is ordering."),
-    h("label", {}, "Address", h("input", { readonly: true, value: `${location.origin}/mcp` })),
-    place, problem,
-    h("div", { class: "actions" },
-      h("button", { type: "button", onclick: create }, "Create a token"),
-      h("button", { type: "button", onclick: revoke }, "Revoke all tokens")));
+    problem,
+    h("details", {},
+      h("summary", {}, "My app asks for a token instead"),
+      h("p", {}, "Send it as the bearer token. It works for 60 days, for whoever has it."),
+      token,
+      h("div", { class: "actions" },
+        h("button", { type: "button", onclick: create }, "Create a token"),
+        h("button", { type: "button", onclick: revoke }, "Revoke all tokens"))));
 }
 
 export function renderProfile(page, onSignedOut) {

@@ -6,6 +6,7 @@
 - [One order, step by step](#one-order-step-by-step)
 - [Why the confirmation id lives in code](#why-the-confirmation-id-lives-in-code)
   - [When another assistant holds the bill](#when-another-assistant-holds-the-bill)
+- [How an app connects](#how-an-app-connects)
 - [When Genie asks and when it acts](#when-genie-asks-and-when-it-acts)
 - [Guardrails](#guardrails)
 - [Data model](#data-model)
@@ -120,6 +121,31 @@ sequenceDiagram
 
 It needs a personal token and an app that supports it. Test tokens skip the question, because a script has nobody to ask. For an older app the yes still passes through the assistant: the answers of `preview_order` and `place_order` say that nothing is ordered yet and that it must stop and wait. That lowers the risk. It doesn't remove it, and it is the first of the [known limits](#known-limits).
 
+## How an app connects
+
+People don't have tokens, and some assistant apps have nowhere to paste one. So Twiggy is also its own sign-in server (OAuth 2.1, as the MCP specification describes it), and the address is all an app needs.
+
+```mermaid
+sequenceDiagram
+    actor Shopper
+    participant App as Assistant's app
+    participant Twiggy
+    App->>Twiggy: /mcp, without a token
+    Twiggy-->>App: 401, and where to read how to sign in
+    App->>Twiggy: registers its name and return address
+    App->>Shopper: opens Twiggy in the browser
+    Shopper->>Twiggy: logs in and presses Allow
+    Twiggy-->>App: sends the shopper back with a code
+    App->>Twiggy: the code, and proof that it is the app that asked
+    Twiggy-->>App: a token for one hour, and one to renew it
+```
+
+- **The official MCP library checks the messages**: the exact return address, the proof (PKCE), and whether a code still counts. `app/connect.py` adds what is Twiggy's own: which addresses are safe, who allowed what, and when a token ends.
+- **The Allow page shows where you will be sent**, because anyone can register an app under any name.
+- **One reading of every address.** Python and browsers disagree about addresses such as `https://one.example\@two.example`, so the page could have shown one place while the browser went to the other. Everything now uses the browser's reading.
+- **A code or renewal token works once.** If it comes back later, somebody has a copy, and the whole connection ends. For one minute a renewal may be repeated, in case the answer got lost.
+- **An app's token opens `/mcp` and nothing else.** It can't read the profile page, connect other apps, or make tokens.
+
 ## When Genie asks and when it acts
 
 Genie works down this list. Only the last line involves the model.
@@ -171,6 +197,9 @@ The "Try to break it" page (`/break/`) runs 22 attacks on these rules from the v
 ```mermaid
 erDiagram
     users ||--o{ api_tokens : "signs in with"
+    users ||--o{ connections : allowed
+    apps ||--o{ connections : "asked for"
+    connections ||--o{ connection_tokens : "gives out"
     users ||--o| carts : has
     carts ||--o{ cart_items : holds
     users ||--o{ confirmations : "was shown"
@@ -225,11 +254,12 @@ The web page follows an order over server-sent events. Each connection starts wi
 ## Security
 
 - **Passwords** are hashed with scrypt and a random salt. An unknown email takes as long to refuse as a wrong password. Each hash takes 32 MB and a whole core, so only two run at a time and a rush of log-ins waits in line.
-- **Tokens** are 32 random bytes, and only their SHA-256 hash is stored. Web sessions last 7 days, personal MCP tokens 60 days, test tokens 24 hours.
+- **Tokens** are 32 random bytes, and only their SHA-256 hash is stored. Web sessions last 7 days, personal MCP tokens 60 days, test tokens 24 hours. A connected app's token lasts one hour and is renewed for up to 60 days without use.
 - **The web session** is an httpOnly, SameSite cookie, and every change also needs a matching Origin header. No token is ever kept in browser storage.
+- **An app is allowed in** only by the signed-in person, on Twiggy's own page, which other sites can't frame. Return addresses must be `https`, this computer, or the app's own link. Ones that run code or open files are refused.
 - **`/mcp`** accepts only bearer tokens, checks the Host header, and removes the credentials before passing the request on.
 - **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input.
-- **Rate limits** cover sign-up, login, test tokens, chat and order tracking.
+- **Rate limits** cover sign-up, login, test tokens, connecting an app, chat and order tracking.
 - **Inputs** are size-limited and typed. Unknown fields are refused.
 
 ## Where it runs
@@ -268,7 +298,8 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 - **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
 - **Accounts are basic.** There is no email check, password reset or second factor.
 - **There are no database migrations.** Tables are created at the first start, and a later change to them would need one.
-- **Old chats and expired confirmations are not cleaned up.**
+- **Old chats, expired confirmations and apps that nobody uses any more are not cleaned up.**
+- **Apps introduce themselves by registering.** The newest way, a document at the app's own address, isn't supported yet. Apps that know both fall back to registering.
 - **No payments.** The total is the price of the items, without fees or taxes.
 
 ## Where to find things
@@ -277,6 +308,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 |---|---|
 | `app/tools.py` | The twelve tools: schemas, descriptions and the one function that runs them |
 | `app/mcp_server.py` | The MCP server and its token check |
+| `app/connect.py`, `app/api/connect.py` | Letting an assistant's app in: registering, the Allow page, tokens and disconnecting |
 | `app/guardrails.py` | Diet, allergy, money, opening and hidden-instruction rules |
 | `app/services/orders.py` | Preview, confirmation, placing, tracking and cancelling |
 | `app/services/search.py`, `app/services/phrases.py` | Search, and reading a whole sentence such as "no nuts, under 300" |

@@ -60,11 +60,19 @@ This creates a new shopper with that profile and returns `{"token": "..."}`, whi
 - `allergens` can be written the way people say them, such as `"groundnut"` or `"milk and eggs"`.
 - `budget` is in rupees and can be left out. It is then 500.
 
-For an assistant you use every day, sign up on the page instead and create a personal token under Profile. It lasts 60 days and can be revoked.
+For an assistant you use every day you don't need a token at all, as the next section shows.
 
 ## Connect an MCP client
 
-Give the client the address `$BASE/mcp`, the transport "Streamable HTTP" and the header `Authorization: Bearer <token>`.
+**An assistant's app** needs only the address, wherever it lists its connectors or MCP servers:
+
+```
+https://genie.aryangorde.com/mcp
+```
+
+The app opens Twiggy, you log in and press Allow, and it can order for you. There is no token to copy. Profile lists the connected apps, each with a Disconnect button. [How an app connects](ARCHITECTURE.md#how-an-app-connects) has the details.
+
+**With a token**, for scripts and for apps that can't open a browser: use the address `$BASE/mcp`, the transport "Streamable HTTP" and the header `Authorization: Bearer <token>`. That is a test token from above, or a personal one from your profile page, which lasts 60 days.
 
 **MCP Inspector** (needs a recent Node.js, see [its README](https://github.com/modelcontextprotocol/inspector)):
 
