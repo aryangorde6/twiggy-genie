@@ -1,3 +1,6 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -5,6 +8,7 @@ import pytest
 from app import auth
 from app.geo import canonical_city
 from app.models import ApiToken
+from tests.live import running_server
 
 
 def test_scrypt_unique_salts_and_invalid_logins(db, make_user):
@@ -14,9 +18,43 @@ def test_scrypt_unique_salts_and_invalid_logins(db, make_user):
     user.password_hash = auth.hash_password("correct passphrase")
     assert user.password_hash != auth.hash_password("correct passphrase")
     assert "correct passphrase" not in user.password_hash
-    assert auth.login(db, user.email, "correct passphrase") == user
-    assert auth.login(db, user.email, "wrong passphrase") is None
-    assert auth.login(db, "missing@example.org", "wrong passphrase") is None
+    def login(email, password):
+        return auth.login(lambda: nullcontext(db), email, password)
+
+    assert login(user.email, "correct passphrase") == user.id
+    assert login(user.email, "wrong passphrase") is None
+    assert login("missing@example.org", "wrong passphrase") is None
+
+
+def test_a_crowd_of_passwords_waits_its_turn(monkeypatch):
+    now, most = [], []
+
+    def scrypt(*_, **__):
+        now.append(1)
+        most.append(len(now))
+        time.sleep(0.02)
+        now.pop()
+        return bytes(32)
+
+    monkeypatch.setattr(auth.hashlib, "scrypt", scrypt)
+    with ThreadPoolExecutor(12) as people:
+        list(people.map(auth.hash_password, ["correct passphrase"] * 12))
+    assert len(most) == 12 and max(most) == 2
+
+
+def test_no_database_connection_is_held_while_a_password_is_checked(monkeypatch):
+    real, held = auth.hashlib.scrypt, []
+    account = {"email": "slow@example.org", "password": "correct passphrase"}
+    with running_server() as (client, sessions):
+        def scrypt(*args, **kwargs):
+            held.append(sessions.kw["bind"].pool.checkedout())
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(auth.hashlib, "scrypt", scrypt)
+        assert client.post("/api/signup", json=account | {"city": "Pune", "diet": "veg"}).status_code == 200
+        assert client.post("/api/login", json=account).status_code == 200
+        assert client.post("/api/login", json=account | {"password": "wrong passphrase"}).status_code == 401
+    assert held == [0, 0, 0]
 
 
 def test_scoped_tokens_expiry_and_revocation(db, make_user):

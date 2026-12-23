@@ -2,24 +2,28 @@ import hashlib
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
+from threading import BoundedSemaphore
 from typing import Literal
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import ApiToken, RateWindow, User
 
 Kind = Literal["web", "mcp", "eval"]
 LIFETIMES = {"web": timedelta(days=7), "mcp": timedelta(days=60), "eval": timedelta(hours=24)}
 COOKIE_NAME = "twiggy_session"
+# Hashing takes 32 MB and a whole core, on purpose. A crowd waits its turn instead of using up the server.
+_hashing = BoundedSemaphore(2)
 
 
 def _derive(password: str, salt: bytes) -> bytes:
-    return hashlib.scrypt(
-        password.encode(), salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32,
-    )
+    with _hashing:
+        return hashlib.scrypt(
+            password.encode(), salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32,
+        )
 
 
 def hash_password(password: str) -> str:
@@ -40,11 +44,13 @@ def verify_password(password: str, stored: str | None) -> bool:
     return stored is not None and matches
 
 
-def login(db: Session, email: str, password: str) -> User | None:
-    user = db.scalar(select(User).where(User.email == email, User.is_eval.is_(False)))
+def login(sessions: sessionmaker, email: str, password: str) -> int | None:
+    """The user's id. The slow check comes after the lookup, when no database connection is held."""
+    with sessions() as db:
+        user = db.scalar(select(User).where(User.email == email, User.is_eval.is_(False)))
     if not verify_password(password, user.password_hash if user else None):
         return None
-    return user
+    return user.id
 
 
 def token_hash(token: str) -> str:

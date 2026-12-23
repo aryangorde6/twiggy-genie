@@ -191,10 +191,10 @@ def signup(body: Signup, request: Request, response: Response, db: Database):
 @router.post("/login", dependencies=[_limit("login", 10)])
 def login(body: Login, request: Request, response: Response, db: Database):
     _check_origin(request, required=False)
-    user = auth.login(db, body.email, body.password.get_secret_value())
-    if not user:
+    uid = auth.login(request.app.state.sessions, body.email, body.password.get_secret_value())
+    if uid is None:
         raise HTTPException(401, "Invalid email or password.")
-    return _sign_in(db, user, request, response)
+    return _sign_in(db, db.get_one(User, uid), request, response)
 
 
 @router.post("/logout")
