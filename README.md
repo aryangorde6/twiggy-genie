@@ -192,7 +192,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | G2 | Memory of past orders ("my usual") | Built | `/`, `app/services/orders.py` |
 | G3 | Live order tracking in the chat | Built | `/`, `app/api/commerce.py` |
 | Bonus | Hinglish and Hindi | Built for searching, allergies, prices, picks and yes, in Latin or Hindi script | `app/hindi.py`, `app/services/phrases.py` |
-| Bonus | Voice, in and out | Built with the browser's own speech tools, in English, Hinglish and Hindi. Firefox can't listen, so the button is hidden there | `app/web/js/voice.js`, `app/web/js/aloud.js` |
+| Bonus | Voice, in and out | Built with the browser's own speech tools, in English, Hinglish and Hindi. A browser that can't listen gets no button. Tried in Chrome only | `app/web/js/voice.js`, `app/web/js/aloud.js` |
 | Bonus | Suggestions by time of day | Built | `app/agent/loop.py` |
 | Bonus | Group orders | Not built | |
 

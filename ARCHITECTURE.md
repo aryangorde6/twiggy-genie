@@ -224,7 +224,7 @@ The web page follows an order over server-sent events. Each connection starts wi
 
 ## Security
 
-- **Passwords** are hashed with scrypt and a random salt. An unknown email takes as long to refuse as a wrong password.
+- **Passwords** are hashed with scrypt and a random salt. An unknown email takes as long to refuse as a wrong password. Each hash takes 32 MB and a whole core, so only two run at a time and a rush of log-ins waits in line.
 - **Tokens** are 32 random bytes, and only their SHA-256 hash is stored. Web sessions last 7 days, personal MCP tokens 60 days, test tokens 24 hours.
 - **The web session** is an httpOnly, SameSite cookie, and every change also needs a matching Origin header. No token is ever kept in browser storage.
 - **`/mcp`** accepts only bearer tokens, checks the Host header, and removes the credentials before passing the request on.
@@ -249,7 +249,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | A hand-written agent loop, not a framework | Every step is in one file that can be read and explained | Things a framework includes, such as retries and streaming, had to be written |
 | Code decides yes, edits and status messages. The model handles the rest | The risky moments behave the same every time and can be tested without a model | Those code paths know English, Hinglish and Hindi only |
 | Hindi script is spelled out in Latin letters before any rule reads it (`app/hindi.py`) | One set of rules for "mungfali nahi" and "मूंगफली नहीं", so they can't disagree. The model still sees the original | A word table to keep. Words outside it are spelled by sound, which can miss |
-| Voice uses the browser's own speech tools | No sound reaches the server, no extra service or cost | Quality depends on the browser, and Firefox can't listen. In Chrome the sound goes to Google |
+| Voice uses the browser's own speech tools | No sound reaches the server, no extra service or cost | Quality depends on the browser, and one that can't listen gets no button. In Chrome the sound goes to Google |
 | A strict yes ("ok" isn't one) | No order by accident | Some people have to confirm twice |
 | A second yes over budget, not only above ₹2,000 | Budget traps fail even for an outside assistant that never read the budget | One more step for people who overspend on purpose |
 | The order stage is computed from the clock | No worker to run or restart, and it survives the server sleeping | It is a simulation. A real kitchen would send events |
@@ -262,7 +262,8 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 
 - **An older assistant app can say yes for you.** If it can't show the server's question, the server has only the assistant's word that you agreed. Diet, allergies, the address and the price on the bill are still enforced.
 - **A chat waits after a crash.** If the server dies in the middle of an answer, that chat accepts the next message only after 90 seconds. Orders and carts are not affected, and a new chat works at once.
-- **Voice has been checked in Chrome only.** Safari should work with the same code, but nobody has tried it there yet.
+- **Voice has been checked in Chrome only.** The rest of the page has been used in Chrome and Firefox. Nobody has tried Safari yet.
+- **It is one small server.** Up to 200 people can wait for Genie's answer at the same moment before a new visitor has to wait too. It has been tried with 100.
 - **Distance is measured from the city centre.** The address is a line of text and isn't turned into coordinates.
 - **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
 - **Accounts are basic.** There is no email check, password reset or second factor.

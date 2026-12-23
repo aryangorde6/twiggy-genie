@@ -24,7 +24,7 @@ function dishRow(dish, number) {
       add.disabled = false;
     }
   });
-  const facts = [dish.restaurant_name, `${dish.eta_minutes} min`, dish.spice_level ? `spice ${dish.spice_level} of 5` : "not spicy"];
+  const facts = [dish.restaurant_name, `${dish.eta_minutes} min`, dish.spice_level ? `spice\u00a0${dish.spice_level}\u00a0of\u00a05` : "not spicy"];
   const contains = dish.allergens.length ? `Contains ${list(dish.allergens.map(allergenName))}` : "No listed allergens";
   return h("li", {}, h("span", { class: "served" }, dishPicture(dish.name), number && h("span", { class: "number" }, String(number))),
     h("div", {}, h("h3", {}, foodMark(dish.veg_type), dish.name), h("p", {}, facts.join(" · ")), h("p", {}, contains), problem),
