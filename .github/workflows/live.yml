@@ -1,0 +1,19 @@
+name: Live link
+
+# The link has to work until 31 January without anyone looking. GitHub emails the owner when this fails.
+on:
+  schedule:
+    - cron: "30 3,15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  order:
+    name: A visitor can order
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tests/smoke.py https://genie.aryangorde.com --model
