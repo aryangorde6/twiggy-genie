@@ -28,7 +28,7 @@ def call(http, token, tool, arguments):
         "Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream",
     }, json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
              "params": {"name": tool, "arguments": arguments}}).json()
-    return reply["result"]["structuredContent"] if "result" in reply else reply
+    return json.loads(reply["result"]["content"][0]["text"]) if "result" in reply else reply
 
 
 def read(value, path):

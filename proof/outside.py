@@ -139,7 +139,7 @@ def visit(task: Task, way: str, model, shopper: Shopper) -> dict:
                 break
             answers = []
             for use in uses:
-                answer = mcp(shopper, "tools/call", name=use["name"], arguments=use["input"])["structuredContent"]
+                answer = json.loads(mcp(shopper, "tools/call", name=use["name"], arguments=use["input"])["content"][0]["text"])
                 calls += 1
                 if use["name"] == "place_order" and "order_id" in answer:
                     placed_after = placed_after or said

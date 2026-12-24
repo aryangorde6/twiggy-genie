@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import hashlib
+import json
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -123,7 +124,7 @@ def test_the_official_client_connects_from_nothing_but_the_address(live):
             async with Client(streamable_http_client(address, http_client=network), read_timeout_seconds=5) as client:
                 assert len((await client.list_tools()).tools) == 12
                 refused = await client.call_tool("add_to_cart", {"dish_id": "D0010"})
-                assert refused.structured_content["error"]["code"] == "ALLERGEN_CONFLICT"
+                assert json.loads(refused.content[0].text)["error"]["code"] == "ALLERGEN_CONFLICT"
 
     asyncio.run(run())
     assert kept["app"].client_secret is None and kept["tokens"].refresh_token

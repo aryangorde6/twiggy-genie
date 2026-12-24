@@ -84,7 +84,7 @@ def main() -> None:
 
     def call(tool: str, **arguments) -> dict:
         answer = mcp("tools/call", {"name": tool, "arguments": arguments})
-        return answer.get("structuredContent") or answer
+        return json.loads(answer["content"][0]["text"]) if "content" in answer else answer
 
     def refused(tool: str, code: str, **arguments) -> None:
         answer = call(tool, **arguments)

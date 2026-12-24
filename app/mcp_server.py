@@ -92,9 +92,12 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
                 call_tool, sessions, user_id, params.name, arguments, yes_page=page)
         # For the card only: the button that opens the bill. The assistant has the same link in the message.
         bill = data.get("confirmation_id")
+        # The output schema describes a success. An app that checks a refusal against it throws our reason away
+        # and shows its own complaint, so a refusal is text only.
+        refused = "error" in data
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
-            structuredContent=data, isError="error" in data,
+            **({} if refused else {"structuredContent": data}), isError=refused,
             _meta={"twiggy/approve_at": page + bill} if page and bill else None,
         )
 
@@ -103,6 +106,10 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
 
     async def list_resources(ctx, params):
         return types.ListResourcesResult(resources=[listed])
+
+    async def list_templates(ctx, params):
+        # There are none. Apps ask anyway, and some show a missing answer as a fault.
+        return types.ListResourceTemplatesResult(resourceTemplates=[])
 
     async def read_resource(ctx, params):
         if str(params.uri) != card.ADDRESS:
@@ -118,7 +125,7 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
         description="Order food that fits your diet, allergies and budget.",
         website_url=settings.public_url, icons=icons,
         on_list_tools=list_tools, on_call_tool=invoke,
-        on_list_resources=list_resources, on_read_resource=read_resource,
+        on_list_resources=list_resources, on_list_resource_templates=list_templates, on_read_resource=read_resource,
         get_tool_input_schema=lambda name: tools[name].input_schema if name in tools else None,
     )
     hosts = _entries(settings.mcp_allowed_hosts)

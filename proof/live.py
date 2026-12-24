@@ -118,7 +118,7 @@ class Shopper:
         reply = self._post("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                     "params": {"name": tool, "arguments": arguments}},
                            signal_lasts=signal_lasts)
-        return reply["result"]["structuredContent"]
+        return json.loads(reply["result"]["content"][0]["text"])
 
 
 def ledger(database_url: str) -> dict[str, list[dict]]:

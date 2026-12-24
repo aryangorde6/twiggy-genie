@@ -21,7 +21,7 @@ const rpc = (token, method, params) => post("/mcp", { jsonrpc: "2.0", id: 1, met
 async function call(token, name, args) {
   const reply = await rpc(token, "tools/call", { name, arguments: args });
   // A refused sign-in never reaches a tool, so that answer has no result in it.
-  return reply.result?.structuredContent ?? reply;
+  return reply.result ? JSON.parse(reply.result.content[0].text) : reply;
 }
 
 const newShopper = async (profile) => (await post("/api/eval/token", profile)).token;

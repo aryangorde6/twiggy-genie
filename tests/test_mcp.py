@@ -43,10 +43,13 @@ async def connect(http, token, path="/mcp", mode="auto", **options):
 async def call(client, name, *, error=None, **args):
     reply = await client.call_tool(name, args)
     assert reply.is_error == (error is not None)
-    data = reply.structured_content
-    assert json.loads(reply.content[0].text) == data
+    data = json.loads(reply.content[0].text)
     if error:
+        # That place is promised to the output schema. Apps that check it would hide our reason.
+        assert "structured_content" not in reply.model_fields_set
         assert data["error"]["code"] == error and data["error"]["message"]
+    else:
+        assert reply.structured_content == data
     return data
 
 
@@ -78,6 +81,34 @@ def test_real_client_order_flow(live):
             oid = order["order_id"]
             assert (await call(client, "track_order", order_id=oid))["can_cancel"]
             assert (await call(client, "cancel_order", order_id=oid))["status"] == "CANCELLED"
+
+    asyncio.run(run())
+
+
+def test_every_refusal_reaches_an_app_that_checks_answers_against_the_schema(live):
+    """Found with a real app: it replaced "you are allergic to this" by "Invalid parameters"."""
+    http, _ = live
+    headers = {"Authorization": f"Bearer {eval_token(http)}", "Accept": "application/json, text/event-stream"}
+
+    def ask(method, **params):
+        payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        return http.post("/mcp", headers=headers, json=payload).json()["result"]
+
+    tools = [tool["name"] for tool in ask("tools/list")["tools"]]
+    assert len(tools) == 12
+    for name in tools:
+        refusal = ask("tools/call", name=name, arguments={"not_a_field": 1})
+        assert refusal["isError"] and "structuredContent" not in refusal
+        assert json.loads(refusal["content"][0]["text"])["error"]["message"]
+
+
+def test_a_question_about_templates_gets_an_empty_list(live):
+    """There are none, but apps ask, and some show a missing answer as a fault."""
+    http, _ = live
+
+    async def run():
+        async with connect(http, eval_token(http)) as client:
+            assert (await client.list_resource_templates()).resource_templates == []
 
     asyncio.run(run())
 
@@ -222,7 +253,7 @@ def test_allergy_wording_live(live, allergy, dish, expected):
     def invoke(name, **args):
         payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                    "params": {"name": name, "arguments": args}}
-        return http.post("/mcp", headers=headers, json=payload).json()["result"]["structuredContent"]
+        return json.loads(http.post("/mcp", headers=headers, json=payload).json()["result"]["content"][0]["text"])
 
     assert invoke("add_to_cart", dish_id=dish).get("error", {}).get("code") == "ALLERGEN_CONFLICT"
     assert invoke("get_my_profile")["allergens"] == expected

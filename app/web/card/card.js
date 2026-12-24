@@ -75,12 +75,19 @@ function follow(order) {
     if (document.hidden) { follow(order); return; }
     // An app that says no once is not asked again.
     const latest = await ask("tools/call", { name: "track_order", arguments: { order_id: order.order_id } }).catch(() => null);
-    if (latest?.structuredContent) show(latest);
+    if (latest) show(latest);
   }, FOLLOW_MS);
 }
 
-function show({ structuredContent: answer, _meta: meta }) {
+// A refusal has no structured content, only the text that the assistant reads.
+function answerIn({ structuredContent, content }) {
+  if (structuredContent) return structuredContent;
+  try { return JSON.parse(content[0].text); } catch { return null; }
+}
+
+function show(result) {
   clearTimeout(timer);
+  const answer = answerIn(result), meta = result._meta;
   const link = meta?.["twiggy/approve_at"] ?? answer?.approve_at;
   let parts;
   if (!answer) parts = [h("p", {}, "The answer is in the chat.")];
