@@ -174,7 +174,7 @@ def _change_item(db: Session, user_id: int, dish_id: str, quantity: int, *, add:
     cart = db.get(Cart, user_id, populate_existing=True)
     item = db.get(CartItem, (user_id, dish_id), populate_existing=True)
     if not add and not item:
-        return common.error("NOT_FOUND")
+        return common.error("NOT_FOUND", "This dish is not in the cart.")
 
     # Removal must remain possible after a closure or a profile change.
     if quantity == 0:
@@ -186,7 +186,7 @@ def _change_item(db: Session, user_id: int, dish_id: str, quantity: int, *, add:
     else:
         dish = db.get(Dish, dish_id, populate_existing=True)
         if not dish:
-            return common.error("NOT_FOUND")
+            return common.error("NOT_FOUND", "No dish has this id. Take the id from a search or a menu.")
         if conflicts := common.unsafe_reasons(user, dish):
             return common.error(conflicts[0], common.refusal_message(user, dish, conflicts[0]))
         restaurant = db.get(Restaurant, dish.restaurant_id, populate_existing=True)

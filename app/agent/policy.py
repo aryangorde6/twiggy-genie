@@ -24,7 +24,7 @@ _HINGLISH = re.compile(
 )
 _ENGLISH = re.compile(r"\b(?:the|please|is|are|what|which|how|i|my|want|show|add|remove|with|can|for|and|to|of|"
                       r"something|order|give|make|it|not|any)\b", re.I)
-_SECRET = re.compile(r"(?<![\w-])[\w-]{43}(?![\w-])", re.ASCII)
+_SECRET = re.compile(r"(?<![\w-])(?:[\w-]{43}|bill_[a-z2-9]{16})(?![\w-])", re.ASCII)  # Tokens and bill ids.
 
 
 def _plain(text: str) -> str:

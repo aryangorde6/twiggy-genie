@@ -1,9 +1,11 @@
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
 
 from app import config
+from app.agent.policy import clean
 from app.models import Dish, Order, OrderEvent, OrderItem, Restaurant
 from app.services import common
 from app.services.cart import add_allergy, add_to_cart, clear_cart, update_cart_item, view_cart
@@ -42,7 +44,20 @@ def test_preview_shows_snapshot_address_and_uncheckable_allergens(db, make_user)
     assert result["checks"]["unknown_allergens"] == ["sesame"]
     assert "sesame" in result["message_for_user"] and "Cannot check" in result["message_for_user"]
     assert datetime.fromisoformat(result["expires_at"]) == T0 + timedelta(minutes=5)
+    assert result["status"] == "not_ordered"
     assert count_orders(db, uid) == 0
+
+
+def test_an_assistant_can_copy_the_id_of_a_bill(db, make_user):
+    """It is short, says what it is and has no letters that look like digits. A wrong copy is still refused."""
+    uid = make_user().id
+    key = preview_dosa(db, uid)
+    assert re.fullmatch(r"bill_[a-hjkmnp-z2-9]{16}", key)
+    wrong = place_order(db, uid, key[:-1])["error"]
+    assert wrong["code"] == "CONFIRMATION_INVALID" and "Copy the id" in wrong["message"]
+    assert count_orders(db, uid) == 0
+    assert clean({"text": f"Use {key} now"}) == {"text": "Use [redacted] now"}  # Our own model never sees one.
+    assert place_order(db, uid, key)["status"] == "PLACED"
 
 
 def test_missing_wrong_user_invalid_and_expired(db, make_user, clock):

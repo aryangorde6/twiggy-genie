@@ -1,3 +1,6 @@
+import json
+import re
+
 import pytest
 from sqlalchemy.orm import sessionmaker
 
@@ -36,6 +39,10 @@ def test_transactions_and_protected_arguments(catalogue):
         assert call("clear_cart")["items"] == []
         assert call("add_allergy", allergen="groundnut")["allergens"] == ["peanut"]
         assert call("get_my_profile")["address_text"] == "Home"
+        # An assistant that sends a name is told where to find the id.
+        for name, field in (("get_menu", "restaurant_id"), ("add_to_cart", "dish_id")):
+            refused = call(name, **{field: "Dosa House 41"})["error"]
+            assert refused["code"] == "NOT_FOUND" and "Take the id from a search" in refused["message"]
         assert call("remove_allergy")["error"]["code"] == "NOT_FOUND"
         outer.rollback()
 
@@ -54,9 +61,22 @@ def test_assistant_numbers_nulls_and_specific_errors():
         assert arg in failure["message"] and "expected" in failure["message"].lower()
 
 
-def test_internal_failure_is_traceable_without_private_data(caplog):
-    import re
+def test_a_model_that_fills_in_every_field_can_still_search():
+    empty = dict.fromkeys(("cuisine", "max_dish_price", "max_eta_minutes", "min_rating", "min_spice", "limit"), [])
+    read = Search.model_validate({"query": "biryani", "veg_only": "", **empty})
+    assert read == Search(query="biryani")
+    # An empty value is never a dish: a required field still has to be there.
+    assert call_tool(None, 1, "add_to_cart", {"dish_id": []})["error"]["code"] == "INVALID_INPUT"
 
+
+def test_the_descriptions_name_no_real_dish_or_restaurant():
+    """One assistant skipped the search and ordered the dish that was our example."""
+    for spec in TOOLS.values():
+        text = spec.description + json.dumps([spec.inputs.model_json_schema(), spec.output.model_json_schema()])
+        assert not re.search(r"\b[DR]\d{3,4}\b", text), text
+
+
+def test_internal_failure_is_traceable_without_private_data(caplog):
     class Broken:
         def begin(self):
             raise RuntimeError("private address or credential")

@@ -49,7 +49,7 @@ def get_menu(db: Session, user_id: int, restaurant_id: str) -> dict:
     restaurant_id = restaurant_id.strip().upper()
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
-        return common.error("NOT_FOUND")
+        return common.error("NOT_FOUND", "No restaurant has this id. Take the id from a search.")
 
     distance, travel = common.journey(user, restaurant)
     dishes = db.scalars(select(Dish).where(Dish.restaurant_id == restaurant_id).order_by(Dish.id))

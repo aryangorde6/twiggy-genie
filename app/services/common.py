@@ -19,7 +19,7 @@ MESSAGES = {
     "NOT_FOUND": "The requested item was not found.",
     "QUANTITY_LIMIT": "Choose 1 to 20 of a dish, or update to 0 to remove it.",
     "CONFIRMATION_REQUIRED": "Preview your cart and confirm before ordering.",
-    "CONFIRMATION_INVALID": "Invalid confirmation. Preview your cart again.",
+    "CONFIRMATION_INVALID": "No bill has this id. Copy the id of the last preview exactly, or preview your cart again.",
     "CONFIRMATION_EXPIRED": "Confirmation expired. Preview your cart again.",
     "CONFIRMATION_USED": "This confirmation has already been used.",
     "DECLINED": "The shopper did not say yes. Nothing was ordered.",

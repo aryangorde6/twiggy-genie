@@ -462,7 +462,10 @@ def test_every_unfinished_order_tells_the_assistant_to_stop_and_wait(live):
             second = await call(client, "place_order", confirmation_id=bill["confirmation_id"])
             for step in (bill, second):
                 assert "/yes/" not in step["message_for_user"]
-                assert step["next_step"].startswith("Nothing is ordered yet.") and "wait" in step["next_step"]
+                assert "ordered" in step["next_step"][:24] and "end your turn and wait" in step["next_step"]
                 assert "₹2058" in step["message_for_user"] and bill["cart"]["restaurant_name"] in step["message_for_user"]
+            # A run that was told to finish by itself may take the first yes as given, never the second.
+            assert "unattended run" in bill["next_step"]
+            assert "Do not call place_order again now" in second["next_step"] and "task ends here" in second["next_step"]
 
     asyncio.run(run())

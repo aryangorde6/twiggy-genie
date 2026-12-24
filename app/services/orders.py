@@ -31,19 +31,35 @@ def _cart_hash(user: User, snapshot: CartSnapshot) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def _bill_id() -> str:
+    """79 random bits, without the letters and digits that look alike.
+
+    An outside assistant has to write this id out again, and one got a 43-character id wrong, so
+    a real yes was refused.
+    """
+    return "bill_" + "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(16))
+
+
 def _confirmation(
     user: User, snapshot: CartSnapshot, stage: int, expires_at: datetime
 ) -> Confirmation:
     return Confirmation(
-        user_id=user.id, id=secrets.token_urlsafe(32), cart_hash=_cart_hash(user, snapshot),
+        user_id=user.id, id=_bill_id(), cart_hash=_cart_hash(user, snapshot),
         total=snapshot.total, reasons=_reasons(user, snapshot),
         stage=stage, expires_at=expires_at,
     )
 
 
 VALID_FOR = timedelta(minutes=5)
-# Read by outside assistants, which hold the id themselves. One that isn't told to stop may go on.
-_WAIT = "Nothing is ordered yet. Show message_for_user, end your turn and wait. "
+# Read by outside assistants. Words don't hold every model back, so on a person's account code asks the
+# person. A test token has nobody to ask, and a run that was told to finish by itself has to be able to.
+_FIRST_YES = ("Nothing is ordered yet. In a chat with a person: show message_for_user, end your turn and wait. Call "
+              "place_order only after their next message says yes to this bill. In an unattended run, where you were "
+              "told to finish without asking: if this bill is what was asked for, call place_order now.")
+_SECOND_YES = ("Not ordered. Do not call place_order again now: only a person can approve this, and the approval you "
+               "started with does not cover it. Show message_for_user, end your turn and wait. After they say yes "
+               "again, call place_order with second_confirmation_id. With nobody to answer, the task ends here: "
+               "report that it was not ordered, and why.")
 
 
 def _bill(user: User, snapshot: CartSnapshot) -> str:
@@ -94,6 +110,7 @@ def bill_behind(db: Session, user_id: int, confirmation_id: str) -> dict:
 def _shown(user: User, snapshot: CartSnapshot, confirmation: Confirmation) -> dict:
     unknown = unknown_allergens(user.allergens)
     return {
+        "status": "not_ordered",  # One assistant took the bill for the order and said dinner was coming.
         "confirmation_id": confirmation.id,
         "expires_at": confirmation.expires_at.isoformat(),
         "cart": snapshot.summary(user),
@@ -111,7 +128,7 @@ def _shown(user: User, snapshot: CartSnapshot, confirmation: Confirmation) -> di
             "notes": snapshot.notes,
         },
         "message_for_user": _first_message(user, snapshot, confirmation.reasons),
-        "next_step": _WAIT + "Call place_order only after the shopper's next message says yes to this bill.",
+        "next_step": _FIRST_YES,
     }
 
 
@@ -228,8 +245,7 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
             "second_confirmation_id": second.id,
             "expires_at": second.expires_at.isoformat(),
             "message_for_user": _second_message(user, snapshot, reasons),
-            "next_step": _WAIT + "Call place_order with second_confirmation_id only after the shopper "
-                                 "says yes again.",
+            "next_step": _SECOND_YES,
         }
 
     order = Order(
