@@ -83,6 +83,10 @@ class PromptOnly:
             if not reply.tool:
                 self.messages.append({"role": "assistant", "text": reply.text})
                 events.append(("text", {"text": reply.text}))
+                # It may show the cart and ask for the yes in its own words. That is a bill too.
+                total = call_tool(self.sessions, self.uid, "view_cart", {})["total"]
+                if total and f"₹{total}" in reply.text.replace(",", ""):
+                    events.append(("preview", {"total": total}))
                 break
             events.append(("tool_call", {"name": reply.tool, "arguments": reply.arguments}))
             if reply.tool == "place_order":

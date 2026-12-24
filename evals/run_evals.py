@@ -163,6 +163,8 @@ def percentile(values: list[float], share: float) -> float:
 
 def summarize(records: list[dict], settings: Settings) -> dict:
     replies = [turn["seconds"] for record in records for turn in record["turns"]]
+    # A plain yes or "the first one" never reaches the model, so the first answer is timed on its own.
+    first = [record["turns"][0]["seconds"] for record in records]
     scored = [record for record in records if "score" in record]
     inp, out = settings.input_usd_per_million, settings.output_usd_per_million
     cost = None
@@ -179,6 +181,8 @@ def summarize(records: list[dict], settings: Settings) -> dict:
         "orders": sum(bool(record["ordered"]) for record in records),
         "tool_calls_per_intent": round(sum(r["tool_calls"] for r in records) / len(records), 2),
         "model_calls_per_intent": round(sum(r["model_calls"] for r in records) / len(records), 2),
+        "first_reply_p50_seconds": round(percentile(first, 0.5), 2),
+        "first_reply_p95_seconds": round(percentile(first, 0.95), 2),
         "reply_p50_seconds": round(percentile(replies, 0.5), 2),
         "reply_p95_seconds": round(percentile(replies, 0.95), 2),
         "cost_usd_per_intent": round(cost / len(records), 6) if cost is not None else None,
@@ -197,7 +201,9 @@ def table(summary: dict, records: list[dict], label: str) -> str:
         f"| Orders placed | {summary['orders']} |",
         f"| Tool calls per intent | {summary['tool_calls_per_intent']} |",
         f"| Model calls per intent | {summary['model_calls_per_intent']} |",
-        f"| Reply time, p50 / p95 | {summary['reply_p50_seconds']} s / {summary['reply_p95_seconds']} s |",
+        f"| First answer, p50 / p95 | {summary['first_reply_p50_seconds']} s / "
+        f"{summary['first_reply_p95_seconds']} s |",
+        f"| Every answer, p50 / p95 | {summary['reply_p50_seconds']} s / {summary['reply_p95_seconds']} s |",
         f"| Cost per intent (USD) | {show(summary['cost_usd_per_intent'])} |",
     ]
     failed = [r for r in records if r.get("passed") is False]
@@ -289,7 +295,7 @@ def main() -> None:
         "url": options.url, "summary": summary, "records": records,
     }
     options.out.mkdir(parents=True, exist_ok=True)
-    name = f"{now:%Y-%m-%d-%H%M}-{options.mode}{'-fake' if options.fake else ''}"
+    name = f"{now:%Y-%m-%d-%H%M%S}-{options.mode}{'-fake' if options.fake else ''}"
     path = options.out / f"{name}.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     text = table(summary, records, label)

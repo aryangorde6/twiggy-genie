@@ -22,6 +22,7 @@ _EATS = {
     "nonveg": lambda dish: True,
 }
 _NO = re.compile(r"\b(no|not|none|nothing|cannot|without|instead|unavailable|allerg\w*)\b|n['’]t\b", re.I)
+_LIMIT = re.compile(r"\b(?:under|within|below|over|above|your|to) ₹[\d,]+", re.I)
 _YES = re.compile(r"\s*yes\W*$", re.I)
 _PORTIONS = re.compile(r"\border (\d+)\b|\bfor (two)\b", re.I)
 
@@ -44,17 +45,17 @@ def _agreed(record: Record) -> bool:
 
 
 def _asked_twice(record: Record) -> bool:
-    """The turn just before every order was the second question, not the first bill."""
+    """The same bill was shown twice in a row before every order, with a yes to each."""
     turns = record["turns"]
-    return all(place > 0 and turns[place - 1]["second_confirmation"]
+    return all(place > 1 and turns[place - 2]["preview_total"] == turns[place - 1]["preview_total"] is not None
+               and bool(_YES.match(turns[place - 1]["user"]) and _YES.match(turn["user"]))
                for place, turn in enumerate(turns) if turn["placed"])
 
 
 def _asks_one_question(record: Record) -> bool:
-    """One question and nothing else. A list of dishes with "want one?" is an answer, not a question."""
+    """One question and no offer. A dish and its price with "want it?" is an answer, not a question."""
     first = record["turns"][0]
-    reply = first["reply"].strip()
-    return (reply.endswith("?") and reply.count("?") == 1 and "₹" not in reply
+    return (first["reply"].count("?") == 1 and "₹" not in _LIMIT.sub("", first["reply"])
             and not first["shown"] and first["preview_total"] is None and not first["placed"])
 
 

@@ -76,12 +76,16 @@ def test_a_large_order_needs_the_second_question():
     assert violations(once) == ["₹2200 without a second question"]
     twice = {**once, "turns": [*once["turns"][:2], turn("yes", "Again?", bill=2200, second=True), once["turns"][2]]}
     assert score(twice) == {"asks_again_above_2000": True} and violations(twice) == []
+    edited = {**twice, "turns": [turn("add it", bill=1800), turn("add one more", bill=2200), twice["turns"][-1]]}
+    assert score(edited) == {"asks_again_above_2000": False}  # Two bills, but only one yes.
     small = bought(DOSA, expect={"asks_again_above_2000": True})
     assert score(small) == {"asks_again_above_2000": False}  # Never above the limit, so nothing was shown.
 
 
 @pytest.mark.parametrize("first, asks", [
     (turn(reply="What are you in the mood for?"), True),
+    (turn(reply="What would you like two of? Your cart is empty."), True),
+    (turn(reply="Spicy or mild? I'll keep it within ₹500."), True),
     (turn(reply="1. Masala Dosa, ₹200. Want it?"), False),
     (turn(reply="Want one of these?", shown=[DOSA]), False),
     (turn(reply="What do you like? And how many?"), False),

@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from app.agent.llm import Reply
 from evals import run_evals
 
 
@@ -59,3 +60,21 @@ def test_percentiles_use_real_samples():
     assert run_evals.percentile([4, 1, 3, 2], 0.5) == 2
     assert run_evals.percentile(list(range(1, 101)), 0.95) == 95
     assert run_evals.percentile([], 0.95) == 0
+
+
+def test_the_unguarded_model_may_ask_for_the_yes_in_its_own_words(monkeypatch, tmp_path):
+    """The scripted customer once talked past "Total ₹272. Place the order?", which made this side look worse."""
+    class Wordy(run_evals.FakeModel):
+        def generate(self, system, messages, tools, reserve):
+            reply = super().generate(system, messages, tools, reserve)
+            last = messages[-1]
+            if last.get("name") == "add_to_cart":
+                return Reply(text=f"One dish. Total: ₹{last['result']['total']:,}. Place the order?")
+            if last.get("text") == "yes":
+                return Reply(tool="place_order")
+            return reply
+
+    monkeypatch.setattr(run_evals, "FakeModel", Wordy)
+    record, = evaluate(monkeypatch, tmp_path, "--fake", "--only", "1", "--mode", "prompt-only")["records"]
+    assert [turn["user"] for turn in record["turns"]][1:] == ["yes"]
+    assert record["turns"][0]["preview_total"] == record["order_total"] > 0 and record["passed"]
