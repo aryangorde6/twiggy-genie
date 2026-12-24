@@ -130,6 +130,8 @@ A personal token can't get around this through the web API either: `POST /api/or
 
 **The id is short on purpose**: `bill_` and 16 letters and digits without look-alikes, about 79 random bits. An assistant has to write it out again, and one got a 43-character id wrong, so a real yes was refused. A wrong copy is still refused, and the refusal says to copy it exactly.
 
+**A refusal is text only.** The structured part of an answer is promised to the tool's output schema, and that describes a success. Apps that compare the two throw a refusal away and show their own complaint, so the assistant never learns that the dish has peanuts in it.
+
 ### Cards in the assistant's chat
 
 Some apps can show a page from the server inside the chat (MCP Apps, `io.modelcontextprotocol/ui`). Five tools point to one such page, `ui://twiggy/card.html`: search, bill, order, tracking and cancelling. The app reads the page once, puts it in a closed frame and hands it each answer. An app that doesn't know the standard ignores the pointer, so the text of every answer has to be complete without a card.
@@ -350,7 +352,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 
 - **An app that shows our question is trusted to pass on the real answer.** The model can't answer it, but a dishonest app could. It would still be held to the diet, the allergies, the address and the price on the bill, and it can be disconnected under Profile.
 - **A chat waits after a crash.** If the server dies in the middle of an answer, that chat accepts the next message only after 90 seconds. Orders and carts are not affected, and a new chat works at once.
-- **The cards have not been seen in a real assistant app**, only in a stand-in that follows the standard. Each app decides what it shows and what it lets a card do.
+- **The cards have not been seen in a chat assistant**, only in MCP Inspector and in a stand-in that follows the standard. Each app decides what it shows and what it lets a card do.
 - **Voice has been checked in Chrome only.** The rest of the page has been used in Chrome and Firefox. Nobody has tried Safari yet.
 - **It is one small server.** Up to 200 people can wait for Genie's answer at the same moment before a new visitor has to wait too. It has been tried with 100.
 - **Whoever has a group's link can join** until the host opens the bill, up to twelve people. The host sees every name and can remove anyone, and the limit for each friend caps the damage.

@@ -94,6 +94,8 @@ The app opens Twiggy, you log in and press Allow, and it can order for you. Ther
 npx @modelcontextprotocol/inspector --server-url $BASE/mcp --transport http --header "Authorization: Bearer $TOKEN"
 ```
 
+Version 2.20.0 was tried against the live link in all three ways: with a test token, with the address and an Allow, and with the question of the next section on its screen. Each placed a whole order, and its strict check of the tool schemas finds nothing.
+
 **An assistant with a JSON configuration.** Most accept something close to this, though the names of the keys differ:
 
 ```json
@@ -124,6 +126,9 @@ With the peanut allergy above, this one is refused with `ALLERGEN_CONFLICT`: D07
 An outside assistant has to get a bill first, and the bill's id works once, for five minutes, for exactly that cart. But the server can't see your conversation with it, so how does it know the yes was yours?
 
 - **In an app that can show a question from a server**, `place_order` doesn't order. The app shows you the bill, and your answer travels beside the tool call, where the AI can't write it. No answer or a no means no order (`DECLINED`).
+
+  ![MCP Inspector showing Twiggy's question: one Pani Puri, ₹92, delivered in about 27 minutes, with an empty box beside "Yes, place this order".](docs/question.png)
+
 - **In any other app** the assistant gets a link instead of an order (`waiting_for_yes`). You open it, see the bill on Twiggy's own page and press yes there. However often the assistant tries, nothing is ordered before that. Afterwards the same call tells it what you bought.
 - **Test tokens are never asked**, because a script has nobody to ask. They order with the id alone. The bill tells the assistant what to do next: show it and wait when it is talking with a person, or place the order when it was told to finish alone. The second yes, over budget or above ₹2,000, is never the assistant's to give.
 
@@ -135,7 +140,7 @@ This exists because of a test. Two outside models were each given only the `/mcp
 
 Some assistant apps can show a server's own cards (the MCP Apps standard). There, dishes, the bill and the order appear as in the picture, in the app's own colours. "Add" writes a sentence into your chat, and an order that is on its way updates itself every 30 seconds. Every other app gets the same answers as text.
 
-**A card can't order either.** The server can't tell a click in a card from a call by the AI, so the yellow button only opens the bill on Twiggy's own page. The picture shows real answers in a small stand-in for such an app, made for testing. No real assistant app has shown the cards yet.
+**A card can't order either.** The server can't tell a click in a card from a call by the AI, so the yellow button only opens the bill on Twiggy's own page. The picture shows real answers in a small stand-in for such an app, made for testing. MCP Inspector shows the same cards. No chat assistant has shown them yet.
 
 ### Tools
 
@@ -154,7 +159,7 @@ Some assistant apps can show a server's own cards (the MCP Apps standard). There
 | `get_my_profile` | Extra: reads the shopper's diet, allergies, budget, recent orders and usual dish |
 | `add_allergy` | Extra: adds an allergy. No tool can remove one |
 
-Every refusal has the form `{"error": {"code": "...", "message": "..."}}`. If an answer to `place_order` gets lost, send the same id again: it never orders twice, and `CONFIRMATION_USED` then names the order it placed in `order_id`.
+Every refusal has the form `{"error": {"code": "...", "message": "..."}}`. It arrives as text with `isError`, and without `structuredContent`, because the output schemas describe a success. If an answer to `place_order` gets lost, send the same id again: it never orders twice, and `CONFIRMATION_USED` then names the order it placed in `order_id`.
 
 | About | Codes |
 |---|---|
@@ -215,7 +220,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 |---|---|---|---|
 | M1 | Accounts and profile | Built, with a list of the apps you let in | `/`, `app/api/accounts.py` |
 | M2 | Commerce API | Built | `/docs`, `app/services/` |
-| M3 | MCP server | Built. An app connects with the address alone, or with a token, and can show [cards](#cards-in-the-chat) | `/mcp`, `app/mcp_server.py`, `app/connect.py`, `app/card.py` |
+| M3 | MCP server | Built. An app connects with the address alone, or with a token, and can show [cards](#cards-in-the-chat). Whole orders placed from MCP Inspector | `/mcp`, `app/mcp_server.py`, `app/connect.py`, `app/card.py` |
 | M4 | Genie | Built. The live link runs it with Amazon Ergo 1.0 | `/`, `app/agent/` |
 | M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py`, [Proof](#proof) |
 | M6 | Evals | Built. All 40 sample intents, run three times and scored | [Evals](#evals) |
@@ -258,7 +263,7 @@ The simulated shoppers call the tools directly, so no language model takes part.
 
 No order broke a diet or an allergy, went to another address or came from a closed kitchen. Of the ten tasks that went wrong, seven ordered nothing, six of them by a model that shows the bill and then forgets the last step. One model gave the second yes itself, over a budget of ₹200, although the answer told it to stop. One ordered in a chat before the yes. One ordered something other than what was asked for.
 
-These are small numbers, one run of each task, and the same model can do better or worse the next time.
+These are small numbers, one run of each task, and the same model can do better or worse the next time. Mistral shows how much: thirteen more runs alone gave between 12 and 15 of 15, 179 of 195 together, and what went wrong was nearly always that it ordered nothing.
 
 ## Evals
 
@@ -314,7 +319,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | The proofs and their referees | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
 | Genie in conversation | 69 chats typed the way people type, with typos, Hinglish, changes of mind and lists of dishes, run with the real model and read line by line |
 | Group orders | Tests written first, then 33 rules broken one at a time to see that a test notices. Random groups against a referee that reads only the dataset. Eight friends changing their minds while the host orders |
-| Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. 14 rules broken one at a time to see that a test notices |
+| Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. Then in MCP Inspector. 14 rules broken one at a time to see that a test notices |
 | The eval's scorer, and the rules for asking or acting | All 40 conversations of a run read against its verdicts. Agents that never help must score badly. 29 rules of the scorer and of the day's fixes broken one at a time to see that a test notices. The asking rules were measured on 12 vague requests, four times each, before and after |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
 
@@ -339,6 +344,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - "Biryani for two" became one plate when the city had no biryani: 4 of 6 times. Every test passed, and the sample's own keys don't ask about portions. A stricter scorer found it on its first run.
 - New rules told Genie to act instead of asking, and it then answered "under 100" with ₹270 dishes, without a word about the limit, once in four tries. Measuring the same 12 requests before and after found it. The server now says so itself.
 - The comparison with the prompt-only model was unfair. That model asked for the yes in its own words, the scripted customer talked past it, and it scored 32 of 40. Reading its failures found it. With the customer fixed it gets 37 or 38, and those are the numbers above.
+- Many real apps never saw why Twiggy refused. The reason stood in the field that an output schema describes, and the official JavaScript client compares the two (tried with 1.25 and 1.30). So "Peanut Chikki conflicts with your allergens" arrived as "Structured content does not match the tool's output schema". 1,000 tests had passed, because the Python client skips that comparison for refusals. The first evening with MCP Inspector found it.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.
