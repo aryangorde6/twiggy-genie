@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import get_close_matches
 
@@ -18,6 +19,10 @@ FILLERS = frozenset(words("""
     i me my we us add want would like to have get show find order please some something food a an the for
     under below above over within at most than up around budget rs rupee inr cost price cheap
     one two three four five six seven eight nine ten people person pax serving portion
+    ek teen char chaar paanch panch chhe saat aath nau das extra couple dozen
+    total altogether combined each head thing stuff surprise halka halki halke bhari
+    sasta saste sasti sabse price priced expensive costly budget
+    better rate rated rating top higher highest lower lowest cheaper cheapest faster fastest closest nearest compare versus vs
     breakfast lunch dinner meal snack brunch tonight today now and with from restaurant
     in on of or that which it is are am be can could you will do not nothing arrive deliver delivery
     minute min fast quick soon light nice good best tasty great any anything all else more too very
@@ -48,13 +53,43 @@ _VENUE_NUMBER = re.compile(r"\b[a-z]+\s+(?:house|express|hub|junction|corner|co|
                            r"kitchen|point|cafe)\s+\d+\b", re.I)
 
 
+# What stands in for what. A city without biryani still has rice, and nobody here sells a burger.
+_KINDS = tuple(frozenset(words(line)) for line in (
+    "biryani rice khichdi thali pulao pulav",
+    "dosa idli vada upma uttapam sambar",
+    "paratha bhature roll dosa naan roti kulcha",
+    "chaat puri bhel pav dabeli samosa vada",
+    "pizza burger sandwich wrap taco fries pav roll dabeli",
+    "noodle manchurian chilli kung schezwan pasta momo ramen",
+    "curry dal makhani kadai butter rogan josh chettinad crab prawn korma kofta",
+    "salad bowl quinoa sprouts khichdi soup",
+    "dessert brownie custard gulab jamun rasmalai chikki cake ice cream kheer halwa jalebi chocolate sweet",
+))
+# Alone these name no dish. A city without dosas has no "masala dosa", whatever else has masala in it.
+_WEAK = frozenset(("masala", "special", "large", "regular", "combo", "coastal"))
+MAX_WISHES = 6
+_VEG = {"veg", "vegetarian"}
+_MEAT = frozenset(words("chicken mutton fish prawn crab egg meat keema lamb rogan josh"))
+_CHEAPEST = re.compile(r"\b(?:cheapest|lowest price\w*|least expensive|sabse sast[aei]|sast[aei])\b")
+_FASTEST = re.compile(r"\b(?:fastest|quickest|soonest|earliest|sabse jaldi)\b")
+_AND = re.compile(r"\b(?:and|aur|with|plus|along)\b|[,;&+\n]|(?<=[a-z]) (?=\d+ [a-z])")
+
+
+def kinds(names: Iterable[str]) -> set[int]:
+    """Which kinds of food these words belong to, such as rice dishes or sweets."""
+    said = set(names)
+    return {n for n, kind in enumerate(_KINDS) if said & kind}
+
+
 @dataclass(frozen=True)
 class Query:
     terms: set[str]
+    wishes: list[set[str]]
     modifiers: set[str]
     left_out: set[str]
     max_price: int | None
     max_eta: int | None
+    first: str | None  # "price" or "eta", when they asked for the cheapest or the fastest
 
 
 def food_words(db: Session) -> set[str]:
@@ -74,12 +109,27 @@ def _correct(terms: set[str], vocabulary: set[str]) -> set[str]:
 
 def _read(query: str) -> Query:
     text = re.sub(r"\bnon[\s_-]*veg(?:etarian)?\b", "nonveg", query.casefold())
+    text = re.sub(r"\bhealth(?:ier|iest)\b", "healthy", text)
     text = re.sub(r"\b(?:teekh[aei]|tikh[aei]|chatpat[aei]|masaledar)\b", "spicy", text)
     text = re.sub(r"\b(?:less|not|nothing|non|kam)(?: too| very| so)?[\s_-]+spicy\b", "mild", text)
-    phrases = parse(text)
-    found = {"dessert" if word in _SWEET else word for word in words(phrases.rest)
-             if word not in FILLERS and not word.isdigit()}
+    first = "price" if _CHEAPEST.search(text) else "eta" if _FASTEST.search(text) else None
+    phrases = parse(_CHEAPEST.sub(" ", text))
+
+    def food(part: str) -> set[str]:
+        return {"dessert" if word in _SWEET else word for word in words(part)
+                if word not in FILLERS and not word.isdigit()}
+
+    found = food(phrases.rest)
+    parts = [food(part) for part in _AND.split(phrases.rest)]
+    wishes = []
+    for wish in (part - _MODIFIERS for part in parts):
+        if wish and wish not in wishes and len(wishes) < MAX_WISHES:
+            wishes.append(wish)
     left_out, modifiers = set(phrases.left_out), found & _MODIFIERS
+    if modifiers & _VEG and any(part & _MEAT and not part & _VEG for part in parts):
+        # "Chicken biryani for me and something veg for my friend" is two wishes, not one vegetarian order.
+        modifiers -= _VEG
+        wishes += [{"veg"} for part in parts if part & _VEG and not part - _MODIFIERS][:1]
     if "spicy" in left_out:
         left_out.discard("spicy")
         modifiers.add("mild")
@@ -88,7 +138,7 @@ def _read(query: str) -> Query:
         left_out |= {"dairy", "egg"}
     if "eggless" in modifiers:
         left_out.add("egg")
-    return Query(found - _MODIFIERS, modifiers, left_out, phrases.max_price, phrases.max_eta)
+    return Query(found - _MODIFIERS, wishes, modifiers, left_out, phrases.max_price, phrases.max_eta, first)
 
 
 def _lower(*limits: int | None) -> int | None:
@@ -111,8 +161,9 @@ def _matches(rows, restaurants, terms, omitted, named):
             continue
         if named or terms <= {*words(restaurant.name), restaurant.id.casefold()}:
             venues.append((dish, "restaurant_name"))
-        score = len(terms & (dish_words | cuisine))
-        if terms and not score:
+        hits = terms & (dish_words | cuisine)
+        score = len(hits)
+        if terms and not (hits - _WEAK or hits == terms):
             continue
         if score > best:
             best = score
@@ -126,9 +177,24 @@ def _matches(rows, restaurants, terms, omitted, named):
     return direct, bool(direct) and best < len(terms)
 
 
+def _wanted_together(rows, restaurants, wishes, omitted) -> dict[str, tuple[int, str]]:
+    """For "two dosas and an idli": which of the wishes each dish answers, by dish id."""
+    found = {}
+    for n, wish in enumerate(wishes):
+        if wish == {"veg"}:
+            found |= {dish.id: (n, "dish") for dish in rows
+                      if dish.veg_type == "veg" and dish.id not in found and not avoided(omitted, dish.allergens, dish.name)}
+            continue
+        for dish, matched_on in _matches(rows, restaurants, wish, omitted, False)[0]:
+            if matched_on != "restaurant_name":
+                found.setdefault(dish.id, (n, matched_on))
+    return found
+
+
 def _alternatives(db: Session, user: User, rows, venues, wanted: set[str], terms: set[str],
                   omitted: set[str], max_price: int, max_eta: int | None) -> list[dict]:
-    """Same cuisine first, then shared food words, then the nearest kitchen. Limits never relax."""
+    """Same cuisine first, then shared food words, the same kind of food, the nearest kitchen. Limits never relax."""
+    terms = terms - _WEAK or terms
     menu = db.execute(select(Dish.name, Restaurant.cuisine).join(Restaurant).distinct())
     cuisines = {cuisine for name, cuisine in menu
                 if (wanted and wanted <= set(words(cuisine)))
@@ -141,7 +207,8 @@ def _alternatives(db: Session, user: User, rows, venues, wanted: set[str], terms
             continue
         if avoided(omitted, dish.allergens, dish.name) or common.unsafe_reasons(user, dish):
             continue
-        rank = (venue.cuisine not in cuisines, -len(terms & set(words(dish.name))), distance,
+        named = set(words(dish.name))
+        rank = (venue.cuisine not in cuisines, -len(terms & named), not kinds(terms) & kinds(named), distance,
                 -dish.rating, dish.price, dish.id)
         choices.append((rank, dish, venue, distance, travel))
     result, seen = [], set()
@@ -224,7 +291,20 @@ def search_restaurants(
     city_rows = list(db.scalars(dishes.order_by(Dish.prep_minutes, Dish.price, Dish.id)))
     rows = [dish for dish in city_rows if dish.restaurant_id in candidates]
     terms = _correct(read.terms, cuisine_words | known)
+    menu_words = cuisine_words | known
+    wishes = [wish for wish in (_correct(wish, menu_words) for wish in read.wishes) if wish & menu_words]
     matches, partial = _matches(rows, candidates, terms, omitted, bool(named))
+    together = _wanted_together(rows, candidates, wishes, omitted) if len(wishes) > 1 else {}
+    if len({n for n, _ in together.values()}) > 1:
+        # Several dishes for one cart. Each is looked for by itself, at the same place.
+        matches = [(dish, together[dish.id][1]) for dish in rows if dish.id in together]
+        partial = False
+    else:
+        together = {}
+    # "Masala dosa" is also in "Mysore Masala Dosa". The dish called exactly that comes first.
+    exact = wishes if together else [terms]
+    matches.sort(key=lambda match: (set(words(match[0].name.partition(" (")[0])) not in exact,
+                                    match[0].price if read.first == "price" else 0))
     # Do not substitute a namesake restaurant for a food absent in this city.
     if matches and not named and matches[0][1] == "restaurant_name":
         if terms <= cuisine_words or terms <= known:
@@ -252,7 +332,7 @@ def search_restaurants(
             if cheapest is None or dish.price < cheapest.price:
                 cheapest = dish
             continue
-        choice = (r.id, dish.name.partition(" (")[0].casefold())
+        choice = (r.id, together[dish.id][0] if together else dish.name.partition(" (")[0].casefold())
         if choice in shown:
             continue
         if r.id not in results:
@@ -263,11 +343,16 @@ def search_restaurants(
                 "matching_dishes": [],
             }
         suggestions = results[r.id]["matching_dishes"]
-        if len(suggestions) < 3:
+        if len(suggestions) < max(3, len(wishes)):
             suggestions.append(info)
             shown.add(choice)
 
-    ranked = sorted(results.values(), key=lambda r: (-r["rating"], r["eta_minutes"], r["id"]))
+    asked_first = {"price": lambda r: r["matching_dishes"][0]["price"], "eta": lambda r: r["eta_minutes"]}
+    rank = asked_first.get(read.first, lambda r: 0)
+    ranked = sorted(results.values(), key=lambda r: (rank(r), -r["rating"], r["eta_minutes"], r["id"]))
+    most = max((len(r["matching_dishes"]) for r in ranked), default=0)
+    if together and most > 1:
+        ranked = [r for r in ranked if len(r["matching_dishes"]) == most]
     # A shopper who named a place should hear about that place, not about the city.
     where = f"at {venue.name}" if venue else f"in {user.city}"
     note = None
@@ -277,6 +362,10 @@ def search_restaurants(
         missing = ", ".join(sorted(terms - found)[:5]) or "every word together"
         # Basic mode shows this to the shopper, and an outside assistant decides by it.
         note = f"No dish {where} matched {missing}. These are the closest matches, not the same thing."
+    elif together and ranked and most < len(wishes):
+        note = (f"No place {where} can bring all of these to you in one order. These have {most} of the {len(wishes)}."
+                if most > 1 else
+                f"No place {where} can bring these together, and one order comes from one restaurant.")
     alternatives = []
     if not ranked:
         reasons = []
@@ -287,6 +376,11 @@ def search_restaurants(
         if excluded["RESTAURANT_CLOSED"]:
             reasons.append("closed restaurants")
         note = f"No matching dishes {where} with these filters."
+        if food := (terms | wanted) - _WEAK:
+            sold = db.execute(select(Dish.name, Restaurant.cuisine).join(Restaurant)
+                              .where(Restaurant.id.in_(everywhere.keys())).distinct())
+            if not any(food & {*words(name), *words(kind)} for name, kind in sold):
+                note = f"No place {where} sells that."
         if named and not venue:
             note = f"Restaurant {named[0]} was not found in {user.city}."
         elif venue and venue.id not in candidates:
@@ -319,10 +413,20 @@ def search_restaurants(
             "alternatives": alternatives, "note": note}
 
 
+def dishes_by_id(db: Session, user_id: int, ids: Iterable[str]) -> list[dict]:
+    """Dishes from an earlier answer, checked again: an allergy or a closing time may have come in between."""
+    user, at, found = common.load_user(db, user_id), common.now(), []
+    for dish, venue in db.execute(select(Dish, Restaurant).join(Restaurant).where(Dish.id.in_(list(ids)))):
+        info = dish_info(user, dish, common.journey(user, venue)[1])
+        if info["safe_for_you"] and not common.serviceability(user, venue, at):
+            found.append({"restaurant_name": venue.name, **info})
+    return found
+
+
 def names_food(db: Session, message: str) -> bool:
     """The sentence has a dish, a cuisine, a diet or a limit that a search can use as it is."""
     read = _read(message)
-    if read.modifiers or read.max_price or read.max_eta:
+    if read.modifiers or read.max_price or read.max_eta or read.first:
         return True
     known = food_words(db) | {word for name in db.scalars(select(Restaurant.cuisine).distinct())
                               for word in words(name)}
@@ -332,4 +436,4 @@ def names_food(db: Session, message: str) -> bool:
 def undecided(message: str) -> bool:
     """Nothing in the sentence says what to eat, such as "something nice"."""
     read = _read(message)
-    return not (read.terms or read.modifiers or read.max_price or read.max_eta)
+    return not (read.terms or read.modifiers or read.max_price or read.max_eta or read.first)

@@ -60,7 +60,7 @@ class Arguments(Model):
 
 
 class Search(Arguments):
-    query: str | None = Field(None, max_length=500, description="Dish, cuisine or venue, or the user's own sentence. City, diet and allergens are applied automatically.")
+    query: str | None = Field(None, max_length=500, description="Dish, cuisine or venue, several dishes for one cart, or the user's own sentence. City, diet and allergens are applied automatically.")
     cuisine: str | None = Field(None, max_length=100, description="Biryani, Chinese, Desserts, Healthy, North Indian, Seafood, South Indian or Street Food. Leave empty for any.")
     veg_only: bool = Field(False, description="Restrict to vegetarian dishes only.")
     max_dish_price: int | None = Field(None, description="Maximum unit price in Indian rupees.")
