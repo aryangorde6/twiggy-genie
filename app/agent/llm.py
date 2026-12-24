@@ -23,7 +23,7 @@ class Reply:
     call_id: str | None = None
 
 
-# The call id of a tool step the app took by itself, before asking the model.
+# How the call id starts for a tool step that the model did not ask for as a call.
 APP_STEP = "app-step"
 
 
@@ -259,7 +259,7 @@ def _contents(messages):
             call_id = message.get("call_id")
             call = types.FunctionCall(name=name, args=message["arguments"], id=call_id)
             # Gemini expects a signature on every step it is told it took. This value says it has none.
-            unsigned = b"skip_thought_signature_validator" if call_id == APP_STEP else None
+            unsigned = b"skip_thought_signature_validator" if str(call_id).startswith(APP_STEP) else None
             part = types.Part(function_call=call, thought_signature=message.get("signature") or unsigned)
             contents.append(types.Content(role="model", parts=[part]))
             result = types.Part.from_function_response(

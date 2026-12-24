@@ -1,11 +1,15 @@
 """Language checks applied independently of model output."""
 
 import re
+from collections.abc import Iterable
 
-_YES = (r"yes|yep|yup|yeah|ya|y|confirm(?:ed)?|haa?n?|haanji|hanji|ha ji|place (?:it|(?:the |my )?order)|"
-        r"order (?:it|kar ?do|karo|place kar ?do|now)|go ahead|proceed|do it|kar ?do|place kar ?do|"
-        r"theek hai|thik hai|हाँ|हां|ठीक है|कर दो|yes order")
-_POLITE = r"please|pls|plz|ji|bhai|yaar|thanks|thank you|now|the|order|it|जी"
+_YES = (r"yes+|yeah|yep|yup|yess?ir|yse|ya|y|confirm(?:ed)?|haa*n?|haanji|hanji|ha ji|"
+        r"place (?:it|(?:the |my )?order)|order (?:it|kar ?do|karo|place kar ?do|now)|go ahead|proceed|do it|"
+        r"let s do it|go for it|book it|send it|kar ?do|kar dijiye|(?:confirm|place|book) (?:karo|kar ?do)|"
+        r"mang(?:a|wa) (?:do|lo)|bhej do|theek hai|thik hai|हाँ|हां|ठीक है|कर दो|yes order")
+_POLITE = (r"please|pls|plz|ji|bhai|yaar|bro|thanks|thank you|thx|now|the|order|it|na|karo|pakka|bilkul|जी|"
+           r"ok(?:ay)?|sure|great|perfect|cool|fine|alright|accha|acha|chalo|correct|absolutely|"
+           r"that s (?:it|all|right|correct|fine)|that works|works for me|(?:all|looks|sounds) (?:good|right|fine)")
 _PLAIN_YES = re.compile(rf"(?:(?:{_POLITE}) )*(?:{_YES})(?: (?:{_YES}|{_POLITE}))*")
 # Friendly noises that are not worth spending money on. Genie shows the preview again.
 _WEAK_YES = re.compile(
@@ -15,18 +19,35 @@ _WEAK_YES = re.compile(
 _HINGLISH = re.compile(
     r"\b(?:haan|han|ji|kuch|mujhe|chahiye|nahi|nhi|bina|karo|batao|kar do|theek|kya|"
     r"mungfali|moongphali|doodh|kaju|bhai|yaar|hai|mein|aur|do na|mera|meri|wal[aei]|dikhao|"
-    r"pehl[aei]|bagair|teekh[aei]|meetha)\b|[\u0900-\u097f]", re.I,
+    r"pehl[aei]|dusr[aei]|teesr[aei]|bagair|teekh[aei]|meetha|kitn[aei]|hua|hoga|khila(?:o|do)|"
+    r"khana|khaana|hata|rakh|manga(?:o|do)|nahin|thoda|zyada|yeh|woh|wahi)\b|[\u0900-\u097f]", re.I,
 )
+_ENGLISH = re.compile(r"\b(?:the|please|is|are|what|which|how|i|my|want|show|add|remove|with|can|for|and|to|of|"
+                      r"something|order|give|make|it|not|any)\b", re.I)
 _SECRET = re.compile(r"(?<![\w-])[\w-]{43}(?![\w-])", re.ASCII)
 
 
 def _plain(text: str) -> str:
-    return " ".join(re.sub(r"[.,!।🙏😊🙂😋]+", " ", text.casefold()).split())
+    said = " ".join(re.sub(r"[.,!।🙏😊🙂😋]+", " ", text.casefold().replace("’", "'").replace("'", " ")).split())
+    return re.sub(r"([a-z])\1{2,}", r"\1", said)  # "Yesss" and "haaaan" are only louder.
 
 
 def is_yes(text: str) -> bool:
     """Only yes and place-the-order words. An edit, a condition or a question is a no."""
     return bool(_PLAIN_YES.fullmatch(re.sub(r"[👍👌]", "", _plain(text)).strip()))
+
+
+_NOT_NOW = (r"no+|nope|nah|na|nahi+|nhi|nahin|cancel|cancel (?:it|this|that)|stop|wait|hold on|hang on|ruko?|ruk ja(?:o)?|"
+            r"not (?:now|yet|this|that|today)|never ?mind|leave it|forget it|rehne do|mat (?:karo|karna|bhejo)|"
+            r"(?:do not|don ?t|dont) (?:order|place|confirm|do|send)(?: (?:it|this|that|anything|the order|yet|now))*|"
+            r"(?:order )?mat karo|नहीं|रुको|मत करो")
+_PLAIN_NO = re.compile(rf"(?:(?:oh|ok(?:ay)?|sorry|actually|please|{_POLITE}) )*(?:{_NOT_NOW})"
+                       rf"(?: (?:{_NOT_NOW}|{_POLITE}|sorry|actually|a (?:sec|second|minute|moment)))*")
+
+
+def is_no(text: str) -> bool:
+    """The whole message turns the bill down. "No, I want Chinese" goes on, so it is not one of these."""
+    return bool(_PLAIN_NO.fullmatch(_plain(text)))
 
 
 def is_weak_yes(text: str) -> bool:
@@ -38,8 +59,11 @@ _ASKS_BILL = re.compile(
     r"(?:check ?out|(?:review|preview|finish|complete|place|finali[sz]e)(?: (?:my|the|this))? (?:order|cart)|"
     r"(?:show|see|view|open|give|get)(?: me)?(?: my| the)? (?:bill|total|cart|order summary)|"
     r"(?:my |the )?(?:bill|total)|what (?:s|is) (?:my|the) (?:bill|total)|"
-    r"how much is (?:it|this|that|my order|the order)(?: in total| altogether)?|"
-    r"(?:bill|total|cart) (?:dikhao|dikha do|batao|bata do|kitna hai|kitna hua))"
+    r"how much (?:is|s|will) (?:it|this|that|my order|the order|the total|my total|the bill|everything)"
+    r"(?: be| come to)?(?: in total| altogether)?|"
+    r"what (?:s|is|do i have|have i got) in (?:my|the) cart|whats in (?:my|the) cart|what am i ordering|"
+    r"(?:cart|order) (?:mein |me )?kya (?:kya )?hai|(?:(?:total|sab) kitn[ae] (?:hai|hoga)|kitn[ae] (?:hua|hue|ho gaya))|"
+    r"(?:bill|total|cart) (?:dikhao|dikha do|batao|bata do|kitna hai|kitna hua|kitna hoga|kitna ho gaya))"
     r"(?: (?:please|pls|now|ji|bhai|yaar))*"
 )
 
@@ -62,6 +86,20 @@ _PICK = re.compile(
     r"(?: to (?:my |the )?cart)?(?: (?:please|pls|ji|bhai|yaar|dedo|de do|add karo|add kar ?do|kar ?do|chahiye))*"
     r"(?: and (?:show|give)(?: me)? (?:my |the )?(?:preview|bill|total)| and check ?out)?"
 )
+
+
+_SUPERLATIVES = {"price": "cheapest|sabse sast[aei]", "eta_minutes": "fastest|quickest|sabse jaldi",
+                 "spice_level": "mildest|least spicy|sabse kam (?:teekh[aei]|spicy)"}
+_MOST = re.compile(
+    r"(?:(?:please|ok|okay|yes|haan|i ll|i will|add|order|get|take|have|pick|choose|go with|give me|just) )*(?:the )?(?:"
+    + "|".join(f"(?P<{key}>{said})" for key, said in _SUPERLATIVES.items())
+    + r"|(?P<last>last|aakhri))(?: (?:one|option|dish|wa{1,2}l[aei]))?(?: (?:please|pls|ji|bhai|yaar|dedo|de do|then))*")
+
+
+def pick_most(text: str) -> str | None:
+    """"The cheapest one" and "the last one", when that is all the message says. Names what to compare."""
+    match = _MOST.fullmatch(" ".join(re.sub(r"[\W_]+", " ", text.casefold()).split()))
+    return match.lastgroup if match else None
 
 
 def pick(text: str) -> tuple[int, int | None] | None:
@@ -87,7 +125,7 @@ _OFFERS_TO_PLACE = re.compile(
     r"\b(?:shall i|should i|can i|want me to|like me to|ready to)\b.{0,8}\b(?:place|confirm|check ?out)\b")
 _ANOTHER_CHANGE = re.compile(r"\b(?:add|swap|remov|replac|chang|cancel|clear|empty|instead)\w*")
 _DEVANAGARI_YES = re.compile(r"हा[ँं].{0,8}(?:बोल|कह|लिख)")
-_ON_THE_BILL = re.compile(r"₹|\b(?:cart|total|order|bill|fees?|deliver\w*)\b|कुल", re.I)
+_ON_THE_BILL = re.compile(r"₹|\b(?:cart|total|order|bill|fees?|deliver\w*|pay\w*)\b|कुल", re.I)
 
 
 def _asks_for_yes(sentence: str) -> bool:
@@ -98,16 +136,41 @@ def _asks_for_yes(sentence: str) -> bool:
                 or _OFFERS_TO_PLACE.search(said) or _DEVANAGARI_YES.search(sentence))
 
 
-def beside_the_bill(text: str) -> str | None:
-    """None unless the text asks for a yes to an order. Then, what it says that a bill does not."""
-    sentences = [part for part in re.split(r"(?<=[.!?।])\s+|\n+", text) if part.strip()]
-    if not any(map(_asks_for_yes, sentences)):
-        return None
-    return " ".join(part.strip() for part in sentences if not (_asks_for_yes(part) or _ON_THE_BILL.search(part)))
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in re.split(r"(?<=[.!?।])\s+|\n+", text) if part.strip()]
 
 
-def hinglish(text: str) -> bool:
-    return bool(_HINGLISH.search(text))
+def one_question(text: str) -> tuple[str, str]:
+    """The text with only its first question, and that question. Whatever is not a question stays."""
+    first, kept = "", []
+    for part in re.findall(r".+?(?:[.!?।](?:\s+|$)|\n+|$)", text, re.S):
+        if part.rstrip().endswith("?"):
+            if first:
+                continue
+            first = part.strip()
+        kept.append(part)
+    return "".join(kept).strip(), first
+
+
+def asks_for_yes(text: str) -> bool:
+    """The text asks the shopper to approve an order. Only a bill may do that."""
+    return any(map(_asks_for_yes, _sentences(text)))
+
+
+def beside_the_bill(text: str) -> str:
+    """What the text says that the bill under it does not."""
+    return " ".join(part for part in _sentences(text)
+                    if not (_asks_for_yes(part) or _ON_THE_BILL.search(part) or claims_placement(part)))
+
+
+def hinglish(text: str, earlier: Iterable[str] = ()) -> bool:
+    """"2" and "ok" belong to no language, so they take the one the shopper used last."""
+    for said in (text, *earlier):
+        if _HINGLISH.search(said):
+            return True
+        if _ENGLISH.search(said):
+            return False
+    return False
 
 
 def clean(value):
@@ -143,7 +206,8 @@ _CLAIM = re.compile(
     r"\b(?:being (?:prepared|cooked|made)|out for delivery|(?:is|are) on (?:the|its|their) way|"
     r"(?:food|order|meal|biryani) (?:is|s) coming)\b"
 )
-_NOT_YET = re.compile(r"\b(?:not|never|nothing|isn t|wasn t|hasn t|haven t|didn t|if|would|can|could|"
+_NOT_YET = re.compile(r"\b(?:not|never|nothing|isn t|wasn t|hasn t|haven t|didn t|won t|can t|cannot|if|would|"
+                      r"no (?:new )?(?:order|orders|food|payment)|don t(?! worry)|can|could|"
                       r"shall|should|want|like|before|to be|nahi|nhi|agar)\b")
 _UNTIL = re.compile(r"\b(?:until|once|when|after you|before|tab|jab)\b")
 
@@ -158,6 +222,43 @@ def claims_placement(text: str) -> bool:
             return True
     return bool(re.search(r"^\s*(?:all )?(?:done|set|sorted)\b[^.!,]*[.!,].{0,60}\b(?:reach|arriv|coming|"
                           r"deliver|on the way)", text.casefold()))
+
+
+def may_cancel_sentence(order: dict, hindi: bool) -> str:
+    if order["can_cancel"]:
+        return ("Haan, abhi cancel ho sakta hai. \"Cancel my order\" bolein." if hindi else
+                "You can still cancel it. Say \"cancel my order\".")
+    return "Ab yeh cancel nahi ho sakta." if hindi else "It can't be cancelled any more."
+
+
+_SHOWS = re.compile(r"\b(?:here (?:are|is|s)|these are|this is|these (?:dishes|options|picks)|pick one|i found (?:these|this))\b")
+
+
+def shows_nothing(text: str, dishes: Iterable[str]) -> bool:
+    """"These are the cheapest" with no list under it and none of the dishes named."""
+    said = " ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())
+    return bool(_SHOWS.search(said)) and not any(name.casefold() in text.casefold() for name in dishes)
+
+
+def without_claims(text: str) -> str:
+    """The text without the sentences that say an order exists."""
+    rest = " ".join(part for part in _sentences(text) if not claims_placement(part))
+    return "" if claims_placement(rest) else rest
+
+
+_MISLEADS = re.compile(
+    # "I can't place the order here."
+    r"\b(?:can t|cannot|can not|unable to|not able to|couldn t)\b.{0,30}\b(?:place|submit|complete|finali[sz]e)\b.{0,20}\border|"
+    r"\border(?:ing)? (?:placement|tool)\b.{0,20}\b(?:not|isn t|unavailable)\b|"
+    # "I'll place the order now", "placing your order", "complete the payment when prompted"
+    r"\b(?:i|we) (?:ll|will|am|m|are|re)(?! not)(?: now| just)? (?:plac\w+|submit\w*|process\w*|send\w*)\b.{0,20}\border|"
+    r"^(?:placing|submitting|processing) (?:your|the)\b.{0,20}\border|"
+    r"\b(?:complete|make|finish) (?:the |your )?payment\b|\bpayment (?:link|page|prompt)\b")
+
+
+def misleads_about_ordering(text: str) -> bool:
+    """The model has no way to order. At times it says that nobody can, or that it is about to."""
+    return any(_MISLEADS.search(" ".join(re.sub(r"[\W_]+", " ", part.casefold()).split())) for part in _sentences(text))
 
 
 def status_sentence(order: dict, hindi: bool) -> str:

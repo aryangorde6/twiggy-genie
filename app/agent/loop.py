@@ -1,26 +1,31 @@
 """Server-owned chat turns. Only the shared registry can change commerce state."""
 
+import json
 import logging
 import re
+from dataclasses import replace
 from time import monotonic, perf_counter
+
+from sqlalchemy import select
 
 from app.agent import basic, policy, preferences, prompts, store
 from app.agent.llm import APP_STEP, Model, ModelUnavailable, Reply
+from app.agent.shortcuts import Shortcuts
 from app.config import Settings
 from app.guardrails import normalize_allergens
+from app.models import Dish, Restaurant
 from app.services import common
-from app.services.search import names_food
+from app.services.search import dishes_by_id, names_food
 from app.tools import TOOLS, call_tool
 
-MAX_CALLS = 8
+MAX_CALLS = 12
 # Stop asking the model well before the 90-second chat lease runs out.
 TURN_SECONDS = 55
+# After this long the model is told to answer with what it has.
+PATIENCE_SECONDS = 15
+# Enough for "is it spicy?" and "which is fastest?" on the next turn.
+_REMEMBERED = ("id", "name", "price", "spice_level", "eta_minutes", "allergens")
 _CART_TOOLS = {"view_cart", "add_to_cart", "update_cart_item", "clear_cart"}
-_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "do": 2, "teen": 3}
-_TOGETHER = re.compile(r"\bgroup order|\border(?:ing)? (?:together|with (?:my |some |the )?(?:friends|colleagues|"
-                       r"family|team|roommates|flatmates))\b|\b(?:doston?|friends) ke sa{1,2}th order\b")
-_USUAL = re.compile(r"\b(?:my|the) usual\b|^usual\b|\bsame (?:as last time|order again)\b|"
-                    r"\b(?:repeat|reorder)\b.*\b(?:order|last|usual)\b|\b(?:wahi|hamesha) wala\b")
 
 
 class CallLimit(Exception):
@@ -31,7 +36,25 @@ def event(kind: str, **data) -> dict:
     return {"event": kind, "data": data}
 
 
-class Genie:
+def _on_its_way(profile: dict) -> list[dict]:
+    return [order for order in profile["recent_orders"] if order["status"] not in ("DELIVERED", "CANCELLED")]
+
+
+def _tool_in_text(reply: Reply, attempt: int) -> Reply:
+    """A model sometimes writes the call for a list or a cart as its answer. Read it as the call it is."""
+    text = reply.text.strip()
+    if reply.tool or not text.startswith("{"):
+        return reply
+    try:
+        arguments = json.loads(text)
+    except ValueError:
+        arguments = {}
+    name = "show_dishes" if "dish_ids" in arguments else "change_cart" if "dishes" in arguments else ""
+    # Nobody should be shown braces. Without a readable call this counts as no answer at all.
+    return replace(reply, text="", tool=name, arguments=arguments if name else {}, call_id=f"{APP_STEP}-{attempt}")
+
+
+class Genie(Shortcuts):
     """One instance per turn. No mutable conversation state shared between requests."""
 
     def __init__(self, sessions, model: Model, settings: Settings, turn: store.Turn, rules: str):
@@ -49,57 +72,109 @@ class Genie:
         self.notice = ""
         self.declared = preferences.mentions_allergies(turn.message)
         self.left_out = set(turn.exclusions)
-        self.hindi = policy.hinglish(turn.typed)
+        self.hindi = policy.hinglish(
+            turn.typed, (message["text"] for message in reversed(turn.history) if message["role"] == "user"))
 
     def say(self, text: str):
-        self.text = self.notice + policy.clean(text)
+        # The page shows text as it is, so bold marks would show as stars.
+        self.text = self.notice + policy.clean(text).replace("**", "")
         yield event("text", text=self.text)
 
     def offer(self, dishes: list[dict]):
         """Show a list and remember it, so "the second one" still works on the next turn."""
         self.details["options"] = [
-            {key: dish[key] for key in ("id", "name", "price", "restaurant_name", "quantity") if key in dish}
+            {key: dish[key] for key in (*_REMEMBERED, "restaurant_name", "quantity") if key in dish}
             for dish in dishes
         ]
         yield event("dishes", dishes=policy.clean(dishes))
-
-    def options(self) -> list[dict]:
-        """The newest list the shopper saw. A search since then that showed no list ends it."""
-        for message in reversed(self.turn.history):
-            details = message["details"] or {}
-            if details.keys() & {"options", "matches"}:
-                return details.get("options", [])
-        return []
-
-    def _pick(self):
-        """"The first one" is a place in a list the server wrote, so it needs no model."""
-        chosen, options = policy.pick(self.turn.message), self.options()
-        if not chosen or chosen[0] > len(options):
-            return False
-        dish = options[chosen[0] - 1]
-        added = yield from self.tool(
-            "add_to_cart", dish_id=dish["id"], quantity=chosen[1] or dish.get("quantity", 1))
-        if "error" in added:
-            return False
-        yield from self.show_preview((yield from self.tool("preview_order")))
-        return True
 
     def _show(self, args: dict, profile: dict):
         """The model chooses which dishes. Their order, names, prices and minutes come from here."""
         ids = args.get("dish_ids")
         wanted = dict.fromkeys(str(key) for key in ids) if isinstance(ids, list) else {}
+        if earlier := (wanted.keys() - self.known.keys()) & self._mentioned():
+            with self.sessions() as db:
+                db.info["exclusions"] = frozenset(self.left_out)
+                self.known |= {dish["id"]: dish for dish in dishes_by_id(db, self.turn.user_id, earlier)}
         dishes = [self.known[key] for key in wanted if key in self.known][:3]
         if not dishes:
             return False
         amount = args.get("quantity")
         amount = max(1, min(amount, 20)) if isinstance(amount, int) else 1
-        message = str(args.get("message", ""))[:600].strip()
-        if policy.claims_placement(message):
+        message = self._honest(str(args.get("message", ""))[:600].strip(), profile)
+        if message is None:
             yield from self._correct_status(profile)
             return True
         yield from self.offer([{**dish, "quantity": amount} for dish in dishes])
         yield from self.say(f"{message}\n{basic._listing(dishes)}".strip())
         return True
+
+    def _mentioned(self) -> set[str]:
+        """Dishes this chat has already found, so "the last two again" needs no new search."""
+        found = set()
+        for message in self.turn.history:
+            details = message["details"] or {}
+            found |= {dish["id"] for dish in details.get("options", [])}
+            found |= {dish["id"] for venue in details.get("matches", []) for dish in venue["dishes"]}
+        return found
+
+    def _names(self) -> set[str]:
+        """What the dishes found so far are called, without their size."""
+        found = {dish["name"] for dish in self.known.values()}
+        for message in self.turn.history:
+            details = message["details"] or {}
+            found |= {dish["name"] for dish in details.get("options", [])}
+            found |= {dish["name"] for venue in details.get("matches", []) for dish in venue["dishes"]}
+        return {name.partition(" (")[0] for name in found | {item["name"] for item in self._cart()["items"]}}
+
+    def _change_cart(self, args: dict):
+        """The model says how many of each dish the cart should hold. The server gets it there, step by step.
+
+        Returns None when the shopper has an answer, or what went wrong for the model to explain.
+        """
+        rows = args.get("dishes")
+        wanted = {str(row["dish_id"]).strip().upper(): row["quantity"]
+                  for row in (rows if isinstance(rows, list) else [])
+                  if isinstance(row, dict) and "dish_id" in row and type(row.get("quantity")) is int}
+        if not wanted:
+            return common.error("INVALID_INPUT", "dishes: expected a list of dish_id and quantity.")
+        cart = self._cart()
+        have = {item["dish_id"]: item["quantity"] for item in cart["items"] if not item["person"]}
+        leaving = [key for key, quantity in wanted.items() if quantity == 0 and key in have]
+        coming = [key for key, quantity in wanted.items() if quantity and quantity != have.get(key)]
+        # Taking everything out first makes room for another kitchen. Otherwise a failed swap must not lose a dish.
+        order = leaving + coming if len(leaving) == len(cart["items"]) else coming + leaving
+        failed = {}
+        for key in order:
+            name = "update_cart_item" if key in have else "add_to_cart"
+            result = yield from self.tool(name, dish_id=key, quantity=wanted[key])
+            if "error" not in result:
+                self.changed = bool(result["items"])
+            elif result["error"]["code"] == "DIFFERENT_RESTAURANT" and not self.changed:
+                yield from self._ask_to_replace(self._dishes({key: wanted[key] for key in coming}))
+                return None
+            else:
+                failed[key] = result["error"]
+                if key in coming and leaving:
+                    break
+        if failed:
+            return {"not_done": failed, "cart": self._cart()}
+        if not self._cart()["items"]:
+            yield from self.say("Cart ab khaali hai." if self.hindi else "Your cart is now empty.")
+            return None
+        lead = policy.beside_the_bill(str(args.get("message", ""))[:300])
+        yield from self.show_preview((yield from self.tool("preview_order")), lead=f"{lead} " if lead else "")
+        return None
+
+    def _cart(self) -> dict:
+        """What is in the cart now, read for the rules and the prompt. Not a step the model took."""
+        return call_tool(self.sessions, self.turn.user_id, "view_cart", {})
+
+    def _dishes(self, wanted: dict[str, int]) -> list[dict]:
+        with self.sessions() as db:
+            found = db.execute(select(Dish, Restaurant.name).join(Restaurant).where(Dish.id.in_(list(wanted)))).all()
+        return [{"id": dish.id, "name": dish.name, "restaurant_name": venue, "quantity": wanted[dish.id]}
+                for dish, venue in found]
 
     def _found(self, venue: dict, dishes: list[dict]) -> None:
         for dish in dishes:
@@ -163,7 +238,7 @@ class Genie:
             # Avoid replaying whole menus or restaurant descriptions.
             self.details["matches"] = [
                 {"restaurant_id": r["id"], "name": r["name"], "dishes": [
-                    {k: d[k] for k in ("id", "name", "price")} for d in r["matching_dishes"]
+                    {key: dish[key] for key in _REMEMBERED} for dish in r["matching_dishes"]
                 ]}
                 for r in result["restaurants"]
             ]
@@ -198,7 +273,7 @@ class Genie:
                     f"lagbhag {data['eta_minutes']} minute mein hogi."
                 )
                 if data["cart"]["warnings"]:
-                    data["message_for_user"] += " Dhyaan dein: " + ", ".join(data["cart"]["warnings"])
+                    data["message_for_user"] += " Dhyaan dein: " + ", ".join(data["cart"]["warnings"]) + "."
         yield event("preview", **data)
         message = lead + data["message_for_user"]
         if not second:
@@ -220,134 +295,29 @@ class Genie:
         else:
             yield from self.show_preview(result)
 
-    def _edit(self):
-        """Unambiguous edits can use the current cart without inferring dish ids."""
-        message = self.turn.message.casefold().strip(" .!")
-        quantity = re.search(
-            r"\bmake (?:it|that) (\d{1,3}|one|two|three|four|five|do|teen)(?: please)?$", message)
-        remove = re.fullmatch(r"(?:remove|delete) (?:the )?([\w ]+?)(?: from (?:my |the )?cart)?", message)
-        remove = remove or re.fullmatch(r"([\w ]+?) hata (?:do|dena|dijiye)", message)
-        swap = re.fullmatch(r"swap (?:the )?([\w ]+?)(?: for something (?:less spicy|mild))?", message)
-        if not (quantity or remove or swap) or "allerg" in message:
-            return False
-        cart = yield from self.tool("view_cart")
-        if "error" in cart:
-            yield from self.say(cart["error"]["message"])
-            return True
-        # In a group order the cart also holds friends' dishes. Only they can change those.
-        own = [item for item in cart["items"] if not item["person"]]
-        if not cart["items"]:
-            self.asked = True
-            question = "Your cart is empty. Which dish did you mean?"
-            if quantity:
-                question = f"{quantity[1].capitalize()} of what?"
-            yield from self.say(question)
-            return True
-        if swap and " for " not in message:
-            self.asked = True
-            yield from self.say("Which dish should I swap it for?")
-            return True
-        target = (remove or swap)[1] if not quantity else ""
-        items = [item for item in own if target in item["name"].casefold()]
-        theirs = next((item["person"] for item in cart["items"] if item["person"] and target
-                       and target in item["name"].casefold()), None)
-        if not items and theirs:
-            yield from self.say(f"{theirs} picked that one, so only {theirs} can change it. "
-                                f"In your cart you can take {theirs} off the order.")
-            return True
-        if len(items) != 1:
-            if len(items) > 1 and not self.turn.asked:
-                self.asked = True
-                yield from self.say("Kaunsi dish badalun?" if self.hindi else "Which dish should I change?")
-            else:
-                yield from self.say("Please name one item from your cart. I left the cart unchanged.")
-            return True
-        item = items[0]
-        amount = 0
-        if quantity:
-            number = quantity[1]
-            amount = int(number) if number.isdigit() else _NUMBERS[number]
-        if swap:
-            if self.calls + 4 > MAX_CALLS:
-                raise CallLimit
-            menu = yield from self.tool("get_menu", restaurant_id=cart["restaurant_id"])
-            if "error" in menu:
-                yield from self.say(menu["error"]["message"])
-                return True
-            original = next(d for d in menu["dishes"] if d["id"] == item["dish_id"])
-            choices = [
-                d for d in menu["dishes"] if d["safe_for_you"]
-                and d["spice_level"] < original["spice_level"]
-                and target not in d["name"].casefold() and d["veg_type"] == original["veg_type"]
-            ]
-            if not choices:
-                yield from self.say("I couldn't find a milder safe swap. Your cart is unchanged.")
-                return True
-            replacement = min(choices, key=lambda d: (d["price"], d["spice_level"], d["id"]))
-            added = yield from self.tool(
-                "add_to_cart", dish_id=replacement["id"], quantity=item["quantity"],
-            )
-            if "error" in added:
-                yield from self.say(added["error"]["message"])
-                return True
-        updated = yield from self.tool("update_cart_item", dish_id=item["dish_id"], quantity=amount)
-        if "error" in updated:
-            yield from self.say(updated["error"]["message"])
-        elif updated["items"]:
-            yield from self.show_preview((yield from self.tool("preview_order")))
-        else:
-            yield from self.say("Cart ab khaali hai." if self.hindi else "Your cart is now empty.")
-        return True
-
-    def _with_friends(self):
-        """The link is made in the cart by the shopper, so tell them where. No tool can do it for them."""
-        if not _TOGETHER.search(self.turn.message.casefold()):
-            return False
-        cart = yield from self.tool("view_cart")
-        if self.hindi:
-            first = "" if cart.get("items") else "Pehle ek dish add karein, dost usi restaurant se chunenge. "
-            yield from self.say(f"{first}Cart mein \"Order with friends\" dabayein aur link bhejein. Har dost apni "
-                                "allergy batakar apni dish khud chunega. Bill ek hi aayega, aapke paas.")
-        else:
-            first = "" if cart.get("items") else "Add one dish first, because everyone picks from the same restaurant. "
-            yield from self.say(f"{first}Press \"Order with friends\" in your cart and send the link. Each friend says "
-                                "what they can't eat and picks their own dishes. You get one bill.")
-        return True
-
-    def _usual(self, usual: dict | None):
-        if not usual or not _USUAL.search(self.turn.message.casefold()):
-            return False
-        if not usual["available"]:
-            yield from self.say(f"Your usual is {usual['name']} from {usual['restaurant_name']}. "
-                                f"{usual['reason']}")
-            return True
-        added = yield from self.tool("add_to_cart", dish_id=usual["dish_id"], quantity=usual["quantity"])
-        if "error" in added:
-            yield from self.say(added["error"]["message"])
-        else:
-            yield from self.show_preview((yield from self.tool("preview_order")))
-        return True
-
-    def no_match(self, result: dict):
-        """Say why nothing fits and offer the closest safe dish. The words come from the search."""
-        labels = {"ALLERGEN_CONFLICT": "with your allergens", "DIET_CONFLICT": "outside your diet",
-                  "RESTAURANT_CLOSED": "at closed restaurants"}
+    def no_match(self, result: dict, profile: dict):
+        """Say why nothing fits and offer the closest safe dishes. The facts come from the search."""
+        excluded, reason = result["excluded"], result["note"]
+        diet, allergens = profile["diet"], ", ".join(profile["allergens"]).replace("_", " ")
         if self.hindi:
             labels = {"ALLERGEN_CONFLICT": "mein aapka allergen hai", "DIET_CONFLICT": "aapki diet ke bahar",
                       "RESTAURANT_CLOSED": "band restaurant ki"}
-        left_out = ", ".join(f"{count} {labels[code]}" for code, count in result["excluded"].items() if count)
-        reason = "In filters ke saath koi dish nahi mili." if self.hindi else result["note"]
-        if left_out:
-            reason += f" Dishes jo hata di: {left_out}." if self.hindi else f" Dishes left out: {left_out}."
-        if not result["alternatives"]:
+            left_out = ", ".join(f"{count} {labels[code]}" for code, count in excluded.items() if count)
+            reason = "Yeh abhi nahi mila." + (f" Dishes jo hata di: {left_out}." if left_out else "")
+        elif excluded["ALLERGEN_CONFLICT"] or excluded["DIET_CONFLICT"]:
+            labels = {"ALLERGEN_CONFLICT": f"with your allergens ({allergens})",
+                      "DIET_CONFLICT": f"outside your {diet} diet",
+                      "RESTAURANT_CLOSED": "at closed restaurants"}
+            left_out = ", ".join(f"{count} {labels[code]}" for code, count in excluded.items() if count)
+            reason = f"I can't offer you that one. Dishes left out: {left_out}."
+        dishes = result["alternatives"]
+        if not dishes:
             none = "Koi safe option nahi mila." if self.hindi else "No safe alternative fits these limits."
             yield from self.say(f"{reason} {none}")
             return
-        yield from self.offer(result["alternatives"])
-        dish = result["alternatives"][0]
-        label = "Paas ka safe option" if self.hindi else "Closest safe option"
-        yield from self.say(f"{reason} {label}: {dish['name']} ({dish['restaurant_name']}, "
-                            f"₹{dish['price']}, {dish['eta_minutes']} min).")
+        yield from self.offer(dishes)
+        label = "Paas ke safe option" if self.hindi else "Closest safe options"
+        yield from self.say(f"{reason} {label}:\n{basic._listing(dishes)}")
 
     def _suggest_meal(self, profile: dict):
         """A second question in a row becomes a suggestion for this time of day."""
@@ -378,6 +348,12 @@ class Genie:
         return (policy.is_yes(self.turn.message) and "?" not in last["text"]
                 and not (last["details"] or {}).get("options"))
 
+    def _just_ordered(self) -> bool:
+        """One more yes after the order went in. It buys nothing, so say how the order is doing."""
+        last = self.turn.history[-1] if self.turn.history else {}
+        return bool((last.get("details") or {}).get("order_status")
+                    and (policy.is_yes(self.turn.message) or policy.is_weak_yes(self.turn.message)))
+
     def _bill(self, lead: str = ""):
         """Show what a yes would buy, if there is anything in the cart."""
         cart = yield from self.tool("view_cart")
@@ -386,38 +362,56 @@ class Genie:
         yield from self.show_preview((yield from self.tool("preview_order")), lead=f"{lead} " if lead else "")
         return True
 
+    def _honest(self, text: str, profile: dict) -> str | None:
+        """The text without any claim that an order was placed. None when only the database can answer.
+
+        Someone with dinner on its way may hear about it beside the next answer, so the rest is kept.
+        """
+        if not policy.claims_placement(text):
+            return text
+        return (policy.without_claims(text) or None) if _on_its_way(profile) else None
+
     def _correct_status(self, profile: dict):
         """The model claimed an order without one. Answer from the database instead."""
         yield event("guardrail", code="UNVERIFIED_STATUS",
                     message="Only the ordering service can confirm an order.")
+        on_its_way = _on_its_way(profile)
         if policy.asks_status(self.turn.message) and profile["recent_orders"]:
-            tracked = yield from self.tool(
-                "track_order", order_id=profile["recent_orders"][0]["order_id"])
-            if "status" in tracked:
-                yield from self.say(policy.status_sentence(tracked, self.hindi))
+            if (yield from self._status_of(profile["recent_orders"][0])):
                 return
         if (yield from self._bill()):
+            return
+        # "Your order is already placed" may well be true. Saying "nothing is ordered" could cost a second dinner.
+        if on_its_way and (yield from self._status_of(on_its_way[0])):
             return
         yield from self.say("Abhi koi order nahi hua hai. Dish batao, pehle preview dikhaunga."
                             if self.hindi else
                             "Nothing has been ordered. Name a dish and I'll show you a preview first.")
 
+    def _status_of(self, order: dict):
+        tracked = yield from self.tool("track_order", order_id=order["order_id"])
+        if "status" not in tracked:
+            return False
+        yield from self.say(policy.status_sentence(tracked, self.hindi))
+        return True
+
     def _speak(self, text: str, profile: dict):
-        if policy.claims_placement(text):
+        text = self._honest(text, profile)
+        if text is None:
             yield from self._correct_status(profile)
             return
-        # The model asked for a yes in its own words. A yes counts only for a bill, so show one.
-        lead = policy.beside_the_bill(text)
+        # The model asked for a yes in its own words, or misled them about ordering. Show a bill instead.
+        about_ordering = policy.asks_for_yes(text) or policy.misleads_about_ordering(text)
+        lead = policy.beside_the_bill(text) if about_ordering else None
         if lead is not None and self.calls + 2 <= MAX_CALLS and (yield from self._bill(lead)):
             return
         if "?" in text:
-            text = text.split("?", 1)[0] + "?"
-            parts = re.split(r"(?<=[.!])\s+|\n+", text)
+            text, question = policy.one_question(text)
             offer = bool(self.details.get("matches")) and re.search(
-                r"\b(shall i|should i|would you like|add|order it|kar du|karun)\b", parts[-1], re.I,
+                r"\b(shall i|should i|would you like|add|order it|kar du|karun)\b", question, re.I,
             )
             if self.turn.asked and not offer:
-                if answer := " ".join(parts[:-1]).strip():
+                if answer := " ".join(text.replace(question, " ").split()):
                     yield from self.say(answer)
                 else:
                     yield from self._suggest_meal(profile)
@@ -434,6 +428,11 @@ class Genie:
                 lead = "Pakka karne ke liye: " if self.hindi else "Just to be sure. "
                 yield from self.show_preview((yield from self.tool("preview_order")), lead=lead)
                 return
+            if policy.is_no(self.turn.message):
+                yield from self._decline()
+                return
+        if (yield from self._replace()):
+            return
 
         profile = yield from self.tool("get_my_profile")
         new = [a for a in self.declared if a not in profile.get("allergens", ())]
@@ -451,11 +450,16 @@ class Genie:
                 f"I saved {names} to your allergies. You can remove it on the profile page. ")
         if (yield from self._edit()):
             return
+        if (yield from self._empty()):
+            return
         if (yield from self._usual(profile["usual"])):
             return
         if (yield from self._with_friends()):
             return
-        if self._wants_bill() and (yield from self._bill()):
+        again = "Ek baar bill dekh lein." if self.hindi else "Here is the bill again, so your yes is for exactly this."
+        if self._wants_bill() and (yield from self._bill(again if policy.is_yes(self.turn.message) else "")):
+            return
+        if self._just_ordered() and (yield from self._status_of(profile["recent_orders"][0])):
             return
         if (yield from self._pick()):
             return
@@ -488,39 +492,61 @@ class Genie:
                      call_id=APP_STEP)
 
     def _converse(self, profile: dict):
-        messages = prompts.conversation(self.turn)
+        messages = prompts.conversation(self.turn, self._cart())
         planned = self._first_search()
-        searched_in_vain = False
+        found = reminded = False
+        first_miss = None
         while self.calls < MAX_CALLS:
             if planned:
                 reply, planned = planned, None
             else:
                 system = prompts.system_prompt(
                     common.now(), profile, self.rules, self.turn.asked, self.left_out)
+                if monotonic() > self.deadline - TURN_SECONDS + PATIENCE_SECONDS:
+                    system += "\nYou have looked long enough. Answer now with what you have found."
                 reply = self.model.generate(system, messages, prompts.declarations(), self._reserve)
                 self.input_tokens += reply.input_tokens
                 self.output_tokens += reply.output_tokens
+            reply = _tool_in_text(reply, self.attempts)
             if not reply.tool:
                 if self.changed:
-                    yield from self.show_preview((yield from self.tool("preview_order")))
+                    lead = policy.beside_the_bill(reply.text)
+                    yield from self.show_preview((yield from self.tool("preview_order")),
+                                                 lead=f"{lead} " if lead else "")
+                elif not reminded and policy.shows_nothing(reply.text, self._names()):
+                    reminded = True
+                    messages += [{"role": "assistant", "text": reply.text}, {"role": "user", "text": (
+                        "App note, not a request: no list was shown with that. Call show_dishes with the ids, "
+                        "or name the dish.")}]
+                    continue
                 elif reply.text.strip():
                     yield from self._speak(reply.text.strip(), profile)
                 else:
                     raise ModelUnavailable("Empty reply.")
                 return
             name, args = reply.tool, policy.clean(reply.arguments)
+            if name in TOOLS:
+                # A model kept adding the city, was told that no tool takes one, and tried again four times.
+                args = {key: value for key, value in args.items() if key in TOOLS[name].inputs.model_fields}
             if name == "show_dishes":
                 self.calls += 1
                 if (yield from self._show(args, profile)):
                     return
-                result = common.error("NOT_FOUND", "Use dish ids from a search or menu in this turn.")
+                result = common.error("NOT_FOUND", "Use ids of dishes found in this chat.")
+            elif name == "change_cart":
+                result = yield from self._change_cart(args)
+                if result is None:
+                    return
             else:
                 result = yield from self.tool(name, **args)
             if name == "cancel_order" and "error" in result:
                 yield from self.say(result["error"]["message"])
                 return
             if name in {"track_order", "cancel_order"} and "order_id" in result:
-                yield from self.say(policy.status_sentence(result, self.hindi))
+                said = policy.status_sentence(result, self.hindi)
+                if name == "track_order" and "cancel" in self.turn.message.casefold():
+                    said += f" {policy.may_cancel_sentence(result, self.hindi)}"
+                yield from self.say(said)
                 return
             if name == "place_order":
                 yield from self.say("Pehle preview dekh kar haan bolein." if self.hindi else
@@ -529,12 +555,15 @@ class Genie:
             if name == "preview_order" and "error" not in result:
                 yield from self.show_preview(result)
                 return
+            found = found or bool(result.get("restaurants"))
             if name == "search_restaurants" and result.get("restaurants") == []:
                 yield event("guardrail", code="NO_SAFE_MATCH", message=result["note"])
-                if searched_in_vain:
-                    yield from self.no_match(result)
+                if first_miss and not found:
+                    # The first search used the shopper's own words, so its reason answers them.
+                    yield from self.no_match(
+                        {**first_miss, "alternatives": first_miss["alternatives"] or result["alternatives"]}, profile)
                     return
-                searched_in_vain = True
+                first_miss = first_miss or result
             if name in _CART_TOOLS - {"view_cart"} and "items" in result:
                 self.changed = bool(result["items"])
             messages.append({
@@ -558,7 +587,7 @@ class Genie:
             yield from self._answer()
         except CallLimit:
             self.text = self.notice + (
-                "I reached the eight-tool limit. Please check your cart before continuing.")
+                "That took more steps than I may use for one message. Please check your cart before continuing.")
             yield event("guardrail", code="TOOL_LIMIT", message=self.text)
         except Exception as exc:
             logging.getLogger(__name__).error(

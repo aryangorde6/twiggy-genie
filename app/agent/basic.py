@@ -72,11 +72,6 @@ def reply(genie, profile: dict):
         else:
             yield from genie.show_preview((yield from genie.tool("preview_order")))
         return
-    if (re.search(r"\b(?:empty|clear|khaali)\b.*\bcart\b|\bcart\b.*\b(?:khaali|clear)\b", text)
-            and not re.search(r"\b(?:not|don't|don’t|dont|mat|is|why)\b", text)):
-        yield from genie.tool("clear_cart")
-        yield from genie.say("Cart ab khaali hai." if hindi else "Your cart is now empty.")
-        return
     if policy.wants_bill(message) or re.search(r"\b(?:preview|check ?out|cart|place (?:the |my |an )?order|order (?:it|this|now))\b", text):
         yield from genie.show_preview((yield from genie.tool("preview_order")))
         return
@@ -93,7 +88,7 @@ def reply(genie, profile: dict):
     found = [{**dish, "restaurant_name": venue["name"], "quantity": amount}
              for venue in result["restaurants"] for dish in venue["matching_dishes"][:1]][:3]
     if not found:
-        yield from genie.no_match(result)
+        yield from genie.no_match(result, profile)
         return
     yield from genie.offer(found)
     meal = prompts.meal_at(common.now())

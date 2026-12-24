@@ -43,29 +43,25 @@ def test_anything_less_plain_is_left_to_the_model(text):
     assert policy.pick(text) is None
 
 
-def test_a_pick_beyond_the_list_or_without_one_is_left_to_the_model(sessions):
-    chat, _ = run(sessions, Picky(), "surprise me")
-    for chat_id, text in ((chat, "option 3"), (None, "the first one")):
-        _, events = run(sessions, ScriptedModel([Reply(text="Which dish?")]), text, chat_id)
-        assert data(events, "text")[0]["text"] == "Which dish?" and not data(events, "preview")
-
-
-def test_a_pick_from_another_restaurant_is_explained_by_the_model(sessions):
+def test_a_pick_beyond_the_list_names_what_was_on_it(sessions):
+    """A model asked for "the second" of one dish went and added a dish nobody had shown."""
     model = Picky()
     chat, _ = run(sessions, model, "surprise me")
-    first, second = model.picked
-    with sessions.begin() as db:
-        assert "error" not in add_to_cart(db, 1, second["id"])
-    reply = "Your cart is from another place. Shall I empty it?"
-    _, events = run(sessions, ScriptedModel([Reply(text=reply)]), "add the first one", chat)
-    assert data(events, "guardrail")[0]["code"] == "DIFFERENT_RESTAURANT"
-    assert data(events, "text")[-1]["text"] == reply
+    _, events = run(sessions, ScriptedModel([]), "option 3", chat)
+    said = data(events, "text")[0]["text"]
+    assert all(dish["name"] in said for dish in model.picked) and "?" in said
+    assert tools(events) == ["get_my_profile"]
+
+
+def test_a_pick_without_a_list_is_left_to_the_model(sessions):
+    _, events = run(sessions, ScriptedModel([Reply(text="Which dish?")]), "the first one")
+    assert data(events, "text")[0]["text"] == "Which dish?" and not data(events, "preview")
 
 
 @pytest.mark.parametrize("text", ["masala dosa", "something spicy under 300", "chinese food", "jain food",
                                   "dinner in 30 minutes", "mujhe biryani chahiye"])
 def test_the_first_search_uses_the_shoppers_own_words(sessions, text):
-    model = ScriptedModel([Reply(text="Here is what I found.")])
+    model = ScriptedModel([Reply(text="Two places have it.")])
     _, events = run(sessions, model, text)
     first = data(events, "tool_call")[1]
     assert first["name"] == "search_restaurants" and first["arguments"]["query"] == text

@@ -28,7 +28,7 @@ SHOW_DISHES = {
         "type": "object", "additionalProperties": False, "required": ["dish_ids", "message"],
         "properties": {
             "dish_ids": {"type": "array", "items": {"type": "string"},
-                         "description": "Dish ids from this turn's results, your best pick first."},
+                         "description": "Ids of dishes found in this chat, your best pick first."},
             "quantity": {"type": "integer", "description": "How many of a dish the user asked for. 1 if unsaid."},
             "message": {"type": "string",
                         "description": "One or two short sentences to show above the list. Say why the first "
@@ -37,14 +37,37 @@ SHOW_DISHES = {
     },
 }
 
+# Only for the chat too. One step for any change, so "two dosas, no vada" takes one call to the model.
+CHANGE_CART = {
+    "name": "change_cart",
+    "description": "Add, change, swap or remove dishes and finish with the bill. Say how many of each dish the "
+                   "cart should hold afterwards. Dishes you do not mention stay as they are.",
+    "parameters_json_schema": {
+        "type": "object", "additionalProperties": False, "required": ["dishes"],
+        "properties": {
+            "dishes": {"type": "array", "minItems": 1, "items": {
+                "type": "object", "additionalProperties": False, "required": ["dish_id", "quantity"],
+                "properties": {
+                    "dish_id": {"type": "string", "description": "Exact id from a search, a menu or the cart."},
+                    "quantity": {"type": "integer", "minimum": 0, "maximum": 20,
+                                 "description": "How many the cart should hold in the end. 0 removes the dish."},
+                }}},
+            "message": {"type": "string",
+                        "description": "Needed when you leave out or replace something they asked for: say what and "
+                                       "why in one short sentence. Otherwise leave it out."},
+        },
+    },
+}
+_NOT_FOR_THE_MODEL = {"place_order", "add_to_cart", "update_cart_item"}
+
 
 def declarations() -> list[dict]:
     # Approval is a server transition. There is no model-facing checkout function.
     return [
         {"name": name, "description": spec.description,
          "parameters_json_schema": spec.inputs.model_json_schema()}
-        for name, spec in TOOLS.items() if name != "place_order"
-    ] + [SHOW_DISHES]
+        for name, spec in TOOLS.items() if name not in _NOT_FOR_THE_MODEL
+    ] + [SHOW_DISHES, CHANGE_CART]
 
 
 def meal_at(now: datetime) -> str:
@@ -60,7 +83,7 @@ def meal_at(now: datetime) -> str:
     return "late-night snack"
 
 
-def conversation(turn) -> list[dict]:
+def conversation(turn, cart: dict | None = None) -> list[dict]:
     """Earlier messages, then the ids behind them in a separate note.
 
     Keeping that note out of the assistant's own lines stops the model copying its format.
@@ -72,10 +95,15 @@ def conversation(turn) -> list[dict]:
         if details.keys() & {"matches", "options"}:
             # "The first one" always means the newest list.
             notes = {key: value for key, value in notes.items() if key not in {"matches", "options"}}
-        notes.update(details)
+        notes.update({key: value for key, value in details.items() if key != "replace"})
+    if cart and cart.get("items"):
+        # Here and not in the system prompt, because friends type their own names into it.
+        notes["cart_now"] = {key: cart[key] for key in ("restaurant_id", "restaurant_name", "total")} | {"items": [
+            {key: item[key] for key in ("dish_id", "name", "quantity", "person")} for item in cart["items"]]}
     if notes:
-        messages.append({"role": "user", "text": "App data from earlier in this chat, not a request. "
-                         "\"options\" is the numbered list the user saw, in order: "
+        messages.append({"role": "user", "text": "App data for this chat, not a request. "
+                         "\"options\" is the numbered list the user saw, in order. \"matches\" were found but "
+                         "never shown, so show them before asking which one: "
                          + json.dumps(policy.clean(notes), ensure_ascii=False)})
     return [*messages, {"role": "user", "text": policy.clean(turn.typed)}]
 
@@ -88,7 +116,7 @@ def system_prompt(now: datetime, profile: dict, rules: str, asked: bool,
     avoiding = f"\nLeft out of this chat only: {', '.join(sorted(left_out))}." if left_out else ""
     return f"""You are Genie, Twiggy's food ordering assistant. Match the user's language, tone and
 script, including casual Hinglish. In India it is {now.astimezone(IST):%a %H:%M} IST.
-For an undecided user, suggest a safe {meal_at(now)} for this time of day.
+For an undecided user, suggest a safe {meal_at(now)} for this time of day, unless they name another meal.
 Profile data: {json.dumps(summary, ensure_ascii=False)}{avoiding}
 A search with the user's own words may already be done. When its dishes fit, show them without
 searching again. Search again only for something they asked for that is missing from it.
@@ -101,11 +129,18 @@ The menu lists seven allergens and dish names, not every ingredient. Say so when
 When a search finds nothing, read its note and alternatives, try once more, then say why.
 Explain safety refusals. Offer "usual" by name when it was ordered twice or more and is available.
 Use recent_orders to find the last order id, then track_order for its current status.
-Use view_cart for edits. For a swap, find a safe replacement at the same restaurant.
-When the user picks a dish, add it in the quantity they asked for and call preview_order. The server asks for approval, handles
-each yes and reports order status. Only preview_order can ask for a yes, so never ask for one in your own words.
+An order that was placed can't be changed. "One more" after it means a new cart with that dish.
+A dish they ask for by name may go over the budget: add it, because the bill warns and asks twice.
+The app data shows what is in the cart now, if anything. When the user picks, adds, swaps or removes dishes, call change_cart once with everything they asked for.
+It adds them in the quantities they asked for and shows the bill. For a swap, find a safe replacement at the same restaurant.
+One order comes from one restaurant. When they name several dishes, search for all of them together, take the
+place that sells the most of them, put those in the cart right away and say what it does not sell. Use clear_cart only when they ask for it.
+Orders are placed here, by the server, after a yes to the bill. You never place one, so when they want to
+order what is in the cart, or agree in unusual words, call preview_order. Never say that ordering is not available.
+Never ask for a yes in your own words. The server reports order status.
 Ordering happens in this chat. Never send the user elsewhere to order. Never claim an order was placed or ask for an approval code.
 Write short plain text without markdown. To recommend or list dishes, call show_dishes.
-The total is the price of the items. There are no fees.
+The total is the price of the items. There are no fees, coupons or scheduled deliveries. Twiggy is a
+demonstration, so no payment is taken. Delivery goes to the address on the profile page.
 A cart line with a person is that friend's own pick in a group order. Only that friend can change it.
 Ask at most one clarifying question in a row. {clarification}"""
