@@ -38,9 +38,7 @@ def test_example_settings_are_the_real_ones_with_their_defaults():
 
 @pytest.mark.parametrize("text", [README, ARCHITECTURE], ids=["README", "ARCHITECTURE"])
 def test_paths_and_links_lead_somewhere(text):
-    # Two files are written by hand and may be missing. The app and the runner say so when they are.
-    paths = set(re.findall(r"`((?:app|evals|proof|tests|data)/[\w/.-]*)`", text)) - {
-        "app/agent/ask_vs_act.md", "evals/results/"}
+    paths = set(re.findall(r"`((?:app|evals|proof|tests|data)/[\w/.-]*)`", text))
     paths |= {link for link in re.findall(r"\]\(([^)#]+)\)", text) if "://" not in link}
     assert paths and not [path for path in paths if not (ROOT / path).exists()]
     headings = {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")

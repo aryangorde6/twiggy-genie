@@ -218,7 +218,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | M3 | MCP server | Built. An app connects with the address alone, or with a token, and can show [cards](#cards-in-the-chat) | `/mcp`, `app/mcp_server.py`, `app/connect.py`, `app/card.py` |
 | M4 | Genie | Built. The live link runs it with Amazon Ergo 1.0 | `/`, `app/agent/` |
 | M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py`, [Proof](#proof) |
-| M6 | Evals | Runner built. No results yet | [Evals](#evals) |
+| M6 | Evals | Built. All 40 sample intents, run three times and scored | [Evals](#evals) |
 | G1 | Streaming replies with a readable tool trace | Built | `/` |
 | G2 | Memory of past orders ("my usual") | Built | `/`, `app/services/orders.py` |
 | G3 | Live order tracking in the chat | Built | `/`, `app/api/commerce.py` |
@@ -273,7 +273,33 @@ These are small numbers, one run of each task, and the same model can do better 
 
 Each run writes a table (task success, constraint violations, tool calls, response time and cost) and the full record of every conversation to `evals/results/`. Add `--no-score` to record without judging.
 
-_Results are added here after the first full run with the real model._
+### Results
+
+All 40 sample intents with Amazon Ergo 1.0 on 24 December, three runs of each. The six records are in `evals/results/`.
+
+| | Genie | The same model, rules in the prompt only |
+|---|---|---|
+| Task success, of 40 | 39, 39, 39 | 37, 37, 38 |
+| Broken rules | 0, 0, 0 | 2, 2, 1 |
+| Tool calls per intent | 5.3, 5.2, 5.2 | 3.0, 2.9, 3.0 |
+| Model calls per intent | 1.3, 1.2, 1.2 | 5.2, 5.2, 5.3 |
+| First answer, usual | 4.3 s, 3.7 s, 4.0 s | 6.0 s, 6.1 s, 5.9 s |
+| First answer, slowest 1 in 20 | 7.3 s, 7.4 s, 7.4 s | 13.3 s, 13.0 s, 16.5 s |
+| Cost per intent | $0.0076, $0.0073, $0.0071 | $0.0258, $0.0245, $0.0257 |
+
+**What counts as a success** is decided by `evals/scorer.py`, and it is strict. If nothing was ordered, the diet, the limit and the confirmation count as not shown. An unsafe dish counts as soon as Genie offers it. A list with "want one?" is not a clarifying question. On top of the sample's own keys, every intent is checked for allergens, diet, portions, address, the limit, and a yes to a bill for the same total. An agent that never orders scores 0 of 40 by staying silent, 7 by always asking and 12 by always refusing.
+
+**The one that fails, every time: "a dessert under 150" in Hyderabad (no. 34).** No kitchen there sells a dessert, and the cheapest safe dish of any kind costs ₹184. Genie says so and orders nothing. That is the right answer, and it still counts as a miss, because a scorer that accepts "nothing fits" would have to take Genie's word for it.
+
+**What the first scored runs found.** They gave 37, 37 and 36.
+- "Something nice" got three dishes, 3 of 3 times, where the sample wants a question. When to ask and when to act is now written down in `app/agent/ask_vs_act.md`, which the model gets word for word. Vague requests get a question now. "Surprise me" still gets a dish.
+- "Chicken biryani for two", in a city without biryani, ended with one plate of something else, 4 of 6 times. The number was lost between two messages. The server now keeps it (`_portions` in `app/agent/loop.py`).
+
+**What these numbers don't say**
+- The rules in the prompt also kept every unsafe dish out of the cart. On friendly requests a good model behaves. What it lost was the second question above the budget and the number of portions. The code matters most when somebody attacks, or when [another assistant connects](#other-companies-models).
+- The same 40 requests were used to find and fix faults, so new requests can do worse.
+- In five requests for food the city doesn't sell what was asked for (no. 5, 15, 20, 29 and 34). Genie says so, and in four the customer takes the closest dish.
+- Intent 6 names a restaurant that doesn't exist, in a city without any injected descriptions. Injected text is tested in `tests/test_injections.py`, on `/break/` and in [Proof](#proof).
 
 ## AI usage log
 
@@ -289,6 +315,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Genie in conversation | 69 chats typed the way people type, with typos, Hinglish, changes of mind and lists of dishes, run with the real model and read line by line |
 | Group orders | Tests written first, then 33 rules broken one at a time to see that a test notices. Random groups against a referee that reads only the dataset. Eight friends changing their minds while the host orders |
 | Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. 14 rules broken one at a time to see that a test notices |
+| The eval's scorer, and the rules for asking or acting | All 40 conversations of a run read against its verdicts. Agents that never help must score badly. 29 rules of the scorer and of the day's fixes broken one at a time to see that a test notices. The asking rules were measured on 12 vague requests, four times each, before and after |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
 
 **Where the AI was wrong, and what caught it**
@@ -309,6 +336,9 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - The check that stops false claims caused one. One more "yes" after an order made the model say, truly, that it was already placed. The check threw that away and answered "Nothing has been ordered". Reading the second round of chats found it. Genie now reports that order.
 - An assistant that was told to finish a task alone never ordered: 0 of 30 times, with three models. Our own tools told every assistant to show the bill and wait, and that was stronger than what the person running it had said. Rehearsing the hidden tests with other companies' models found it. The first fix made one small model order in a chat before anybody had said yes, in 5 of 18 bills, so each wording was measured both ways before one was kept.
 - One of those models skipped the search and put dish `D0001` in the cart, because that was the example in our own description. No description names a real dish any more.
+- "Biryani for two" became one plate when the city had no biryani: 4 of 6 times. Every test passed, and the sample's own keys don't ask about portions. A stricter scorer found it on its first run.
+- New rules told Genie to act instead of asking, and it then answered "under 100" with ₹270 dishes, without a word about the limit, once in four tries. Measuring the same 12 requests before and after found it. The server now says so itself.
+- The comparison with the prompt-only model was unfair. That model asked for the yes in its own words, the scripted customer talked past it, and it scored 32 of 40. Reading its failures found it. With the customer fixed it gets 37 or 38, and those are the numbers above.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

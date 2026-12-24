@@ -1,7 +1,9 @@
 """The eval runner itself. It needs no credentials and never judges with these tests' own rules."""
 
 import json
+import re
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -78,3 +80,29 @@ def test_the_unguarded_model_may_ask_for_the_yes_in_its_own_words(monkeypatch, t
     record, = evaluate(monkeypatch, tmp_path, "--fake", "--only", "1", "--mode", "prompt-only")["records"]
     assert [turn["user"] for turn in record["turns"]][1:] == ["yes"]
     assert record["turns"][0]["preview_total"] == record["order_total"] > 0 and record["passed"]
+
+
+def test_the_readme_repeats_the_saved_results():
+    root = Path(__file__).parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    runs = {mode: [json.loads(path.read_text(encoding="utf-8"))
+                   for path in sorted((root / "evals" / "results").glob(f"*-{mode}.json"))]
+            for mode in ("genie", "prompt-only")}
+    for label, key, digits in (
+        ("Task success, of 40", "passed", 0), ("Broken rules", "violations", 0),
+        ("Tool calls per intent", "tool_calls_per_intent", 1), ("Model calls per intent", "model_calls_per_intent", 1),
+        ("First answer, usual", "first_reply_p50_seconds", 1),
+        ("First answer, slowest 1 in 20", "first_reply_p95_seconds", 1), ("Cost per intent", "cost_usd_per_intent", 4),
+    ):
+        cells = re.search(rf"^\| {label} \| (.+) \| (.+) \|$", readme, re.M).groups()
+        for cell, reports in zip(cells, runs.values(), strict=True):
+            assert [float(number) for number in re.findall(r"[\d.]+", cell)] == [
+                round(report["summary"][key], digits) for report in reports], label
+    # The saved verdicts are still what the scorer says about the saved conversations.
+    scorer = run_evals.load_scorer()
+    for report in (report for reports in runs.values() for report in reports):
+        assert report["summary"]["intents"] == 40 and not report["fake_model"]
+        for record in report["records"]:
+            before = record["score"], record["violations"], record["passed"]
+            run_evals.judge(record, scorer)
+            assert (record["score"], record["violations"], record["passed"]) == before

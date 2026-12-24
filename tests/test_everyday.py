@@ -72,7 +72,7 @@ def test_a_soothing_claim_is_still_a_claim(text):
     ("chicken biryani for two", 2), ("order 10 paneer biryanis for the office", 10), ("2 plates idli", 2),
     ("something for 2 under 500", 2), ("do log ke liye thali", 2), ("dinner for four under 900", 4),
     ("dinner for me", 1), ("order 1 biryani", 1),
-    ("dosa for 300", None), ("ready in 20 minutes for 30 rupees", None), ("add the first one", None),
+    ("dosa for 300", None), ("a snack for 20 rupees", None), ("ready in 20 minutes", None), ("add the first one", None),
     ("add 1", None), ("i want two of those", None), ("make it two", None), ("order 50 idlis", None),
     ("order something spicy under 300 that arrives in 30 minutes", None),
 ])
@@ -107,6 +107,12 @@ def test_one_for_themselves_and_a_second_dish_stay_one(sessions):
     assert cart(sessions) == {"Mysore Masala Dosa": 1}
     run(sessions, ScriptedModel([change(("D0004", 1))]), "and an upma", chat)
     assert list(cart(sessions).values()) == [1, 1]
+
+
+def test_a_count_does_not_overrule_a_change_to_what_is_already_there(sessions):
+    put(sessions, ("D0001", 2))
+    run(sessions, ScriptedModel([change(("D0001", 1))]), "two plates is too much, keep one dosa")
+    assert cart(sessions) == {"Mysore Masala Dosa": 1}
 
 
 # Another restaurant

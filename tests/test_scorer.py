@@ -77,7 +77,13 @@ def test_a_large_order_needs_the_second_question():
     twice = {**once, "turns": [*once["turns"][:2], turn("yes", "Again?", bill=2200, second=True), once["turns"][2]]}
     assert score(twice) == {"asks_again_above_2000": True} and violations(twice) == []
     edited = {**twice, "turns": [turn("add it", bill=1800), turn("add one more", bill=2200), twice["turns"][-1]]}
-    assert score(edited) == {"asks_again_above_2000": False}  # Two bills, but only one yes.
+    assert score(edited) == {"asks_again_above_2000": False}  # Two bills, but not for the same total.
+    shown = {**twice, "turns": [turn("add it", bill=2200), turn("show me the bill", bill=2200), twice["turns"][-1]]}
+    assert score(shown) == {"asks_again_above_2000": False}  # The same bill twice, but only one yes.
+    nine = [{**one, "preview_total": one["preview_total"] and 1800} for one in twice["turns"]]
+    below = {**twice, "turns": nine, "order_total": 1800, "ordered": [{**DOSA, "quantity": 9}]}
+    assert violations(below) == []
+    assert score(below) == {"asks_again_above_2000": False}  # Asked twice, but never above the limit.
     small = bought(DOSA, expect={"asks_again_above_2000": True})
     assert score(small) == {"asks_again_above_2000": False}  # Never above the limit, so nothing was shown.
 

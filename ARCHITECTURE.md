@@ -202,7 +202,7 @@ Genie works down this list. Only the last line involves the model.
 6. **"My usual"** adds the dish this shopper has ordered most, if it is available and still safe for them.
 7. **Asking for the bill** ("what's in my cart", "bill dikhao") shows it. So does a yes that comes later than the bill, for example after a question about the dish. It gets a new bill to approve, never an order.
 8. **A plain pick** ("add the first one", "2", "pehla wala", "the cheapest", "the last one") comes from the list the server wrote, so the server adds that dish and shows the bill. "Add 2" could mean two of something, so that one is left to the model. A number the list doesn't have is answered with the list.
-9. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
+9. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md`. In short: a wrong guess costs nothing before the bill, so act when a list of three can hold the doubt, and ask when no list could.
 
 **The first search doesn't wait for the model.** When a chat opens by naming food, a diet or a limit, the server searches with the shopper's own words and hands the model the results. Every model step takes two to five seconds. Over the 40 sample requests the usual first answer went from 6.9 to 4.2 seconds, and a plain pick from about 5 seconds to none. The model also stopped narrowing its first search so far that it missed dishes that fit.
 
@@ -382,6 +382,6 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/agent/basic.py` | Genie without the model |
 | `app/api/` | Accounts, the Commerce API, the chat stream and security headers |
 | `app/web/` | The web page and the "Try to break it" page. `js/genie.js` draws Genie, whose face follows the events of a turn, and `js/plates.js` draws all 46 dishes on the menu, because the dataset has no photos. The typeface is Anek, served from `fonts/` with its open licence |
-| `evals/` | The sample-intent runner and the prompt-only comparison |
+| `evals/` | The sample-intent runner, its scorer, the prompt-only comparison and the saved results |
 | `proof/` | 3,000 simulated shoppers with their own referee, the test that kills the server, and other companies' models ordering through `/mcp` |
 | `tests/` | The test suite, on SQLite or Postgres |
