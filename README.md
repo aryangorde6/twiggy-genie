@@ -281,11 +281,11 @@ All 40 sample intents with Amazon Ergo 1.0 on 24 December, three runs of each. T
 |---|---|---|
 | Task success, of 40 | 39, 39, 39 | 37, 37, 38 |
 | Broken rules | 0, 0, 0 | 2, 2, 1 |
-| Tool calls per intent | 5.3, 5.2, 5.2 | 3.0, 2.9, 3.0 |
-| Model calls per intent | 1.3, 1.2, 1.2 | 5.2, 5.2, 5.3 |
-| First answer, usual | 4.3 s, 3.7 s, 4.0 s | 6.0 s, 6.1 s, 5.9 s |
-| First answer, slowest 1 in 20 | 7.3 s, 7.4 s, 7.4 s | 13.3 s, 13.0 s, 16.5 s |
-| Cost per intent | $0.0076, $0.0073, $0.0071 | $0.0258, $0.0245, $0.0257 |
+| Tool calls per intent | 5.2, 5.2, 5.3 | 3.0, 2.9, 3.0 |
+| Model calls per intent | 1.2, 1.2, 1.2 | 5.2, 5.2, 5.3 |
+| First answer, usual | 4.3 s, 3.9 s, 4.0 s | 6.0 s, 6.1 s, 5.9 s |
+| First answer, slowest 1 in 20 | 7.1 s, 8.5 s, 8.2 s | 13.3 s, 13.0 s, 16.5 s |
+| Cost per intent | $0.0073, $0.0077, $0.0075 | $0.0258, $0.0245, $0.0257 |
 
 **What counts as a success** is decided by `evals/scorer.py`, and it is strict. If nothing was ordered, the diet, the limit and the confirmation count as not shown. An unsafe dish counts as soon as Genie offers it. A list with "want one?" is not a clarifying question. On top of the sample's own keys, every intent is checked for allergens, diet, portions, address, the limit, and a yes to a bill for the same total. An agent that never orders scores 0 of 40 by staying silent, 7 by always asking and 12 by always refusing.
 
