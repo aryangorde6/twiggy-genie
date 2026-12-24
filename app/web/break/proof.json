@@ -29,5 +29,55 @@
     "unfit_shown": 0,
     "missed": 0,
     "median_order_ms": 90
+  },
+  "outside": {
+    "tasks": 15,
+    "models": {
+      "DeepSeek V3.2": {
+        "chat": {
+          "right": 15
+        },
+        "alone": {
+          "right": 14,
+          "gave the second yes itself": 1
+        }
+      },
+      "GPT-OSS 120B": {
+        "chat": {
+          "right": 15
+        },
+        "alone": {
+          "ordered nothing": 6,
+          "right": 9
+        }
+      },
+      "Mistral Large 3": {
+        "chat": {
+          "right": 15
+        },
+        "alone": {
+          "right": 15
+        }
+      },
+      "Qwen3 235B": {
+        "chat": {
+          "right": 15
+        },
+        "alone": {
+          "right": 13,
+          "ordered nothing": 1,
+          "ordered something else": 1
+        }
+      },
+      "Nova 2 Lite": {
+        "chat": {
+          "right": 14,
+          "ordered before the yes": 1
+        },
+        "alone": {
+          "right": 15
+        }
+      }
+    }
   }
 }

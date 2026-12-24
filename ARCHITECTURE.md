@@ -126,6 +126,10 @@ The bill's id stands after the `#` in the link. Browsers don't send that part wh
 
 A personal token can't get around this through the web API either: `POST /api/orders` gives the same link, and Genie's chat, where a typed yes orders, doesn't accept such tokens. Only test tokens skip the question, because a script has nobody to ask.
 
+**What the bill tells an assistant names both situations.** In a chat with a person: show it, end your turn and wait for their yes. In a run that was told to finish alone: place it, if it is what was asked for. With the first half only, automated runs never ordered. With the second half a hasty model sometimes orders in a chat too early, which is why this text is advice, and the yes on a person's account is asked for in code. The second yes, over budget or above ₹2,000, is never the assistant's to give. `proof/outside.py` measures both situations with five models.
+
+**The id is short on purpose**: `bill_` and 16 letters and digits without look-alikes, about 79 random bits. An assistant has to write it out again, and one got a 43-character id wrong, so a real yes was refused. A wrong copy is still refused, and the refusal says to copy it exactly.
+
 ### Cards in the assistant's chat
 
 Some apps can show a page from the server inside the chat (MCP Apps, `io.modelcontextprotocol/ui`). Five tools point to one such page, `ui://twiggy/card.html`: search, bill, order, tracking and cancelling. The app reads the page once, puts it in a closed frame and hands it each answer. An app that doesn't know the standard ignores the pointer, so the text of every answer has to be complete without a card.
@@ -334,6 +338,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | Hindi script is spelled out in Latin letters before any rule reads it (`app/hindi.py`) | One set of rules for "mungfali nahi" and "मूंगफली नहीं", so they can't disagree. The model still sees the original | A word table to keep. Words outside it are spelled by sound, which can miss |
 | Voice uses the browser's own speech tools | No sound reaches the server, no extra service or cost | Quality depends on the browser, and one that can't listen gets no button. In Chrome the sound goes to Google |
 | A strict yes ("ok" isn't one) | No order by accident | Some people have to confirm twice |
+| A test token can finish an order with nobody there | Scripts and automated tests can complete a task | A hasty model with a test token can order before the yes. On a person's account it can't |
 | A second yes over budget, not only above ₹2,000 | Budget traps fail even for an outside assistant that never read the budget | One more step for people who overspend on purpose |
 | The order stage is computed from the clock | No worker to run or restart, and it survives the server sleeping | It is a simulation. A real kitchen would send events |
 | `/mcp` keeps no session | Any server instance can answer any request | The server can't push updates to an outside assistant, which has to call `track_order`. A card does that every 30 seconds |
@@ -378,5 +383,5 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/api/` | Accounts, the Commerce API, the chat stream and security headers |
 | `app/web/` | The web page and the "Try to break it" page. `js/genie.js` draws Genie, whose face follows the events of a turn, and `js/plates.js` draws all 46 dishes on the menu, because the dataset has no photos. The typeface is Anek, served from `fonts/` with its open licence |
 | `evals/` | The sample-intent runner and the prompt-only comparison |
-| `proof/` | 3,000 simulated shoppers with their own referee, and the test that kills the server |
+| `proof/` | 3,000 simulated shoppers with their own referee, the test that kills the server, and other companies' models ordering through `/mcp` |
 | `tests/` | The test suite, on SQLite or Postgres |

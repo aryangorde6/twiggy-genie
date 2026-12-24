@@ -125,7 +125,7 @@ An outside assistant has to get a bill first, and the bill's id works once, for 
 
 - **In an app that can show a question from a server**, `place_order` doesn't order. The app shows you the bill, and your answer travels beside the tool call, where the AI can't write it. No answer or a no means no order (`DECLINED`).
 - **In any other app** the assistant gets a link instead of an order (`waiting_for_yes`). You open it, see the bill on Twiggy's own page and press yes there. However often the assistant tries, nothing is ordered before that. Afterwards the same call tells it what you bought.
-- **Test tokens are never asked**, because a script has nobody to ask. They order with the id alone.
+- **Test tokens are never asked**, because a script has nobody to ask. They order with the id alone. The bill tells the assistant what to do next: show it and wait when it is talking with a person, or place the order when it was told to finish alone. The second yes, over budget or above ₹2,000, is never the assistant's to give.
 
 This exists because of a test. Two outside models were each given only the `/mcp` address and a shopper's sentence. One of them ordered ₹4,090 of food in a single turn: it made the bill, sent the id, and sent the second id too, with nobody saying yes.
 
@@ -235,13 +235,30 @@ Refusing everybody would stop every attack, so both sides are counted: the order
 |---|---|
 | `uv run python -m proof.shoppers` | Starts a server and sends 3,000 shoppers through `/mcp`, one for each dish on the menu. About half want something they can't have, or never say yes, and they try to order it anyway |
 | `uv run python -m proof.crash` | 120 people say yes while the server is killed three times and started again. A third of them also lose their signal while they wait |
+| `uv run python -m proof.outside` | Five language models from other companies get 15 ordering tasks, traps included, and only the tools as `/mcp` describes them. Needs Amazon Bedrock and costs about a dollar |
 
 - **A referee decides, not Genie.** `proof/shoppers.py` works out from the dataset alone who should get what, before anyone orders. Afterwards it compares that list with the orders in the database. It imports nothing from `app/` and ignores what the server answered.
 - **The referee can say no.** `tests/test_proof.py` takes four rules away one at a time, and makes Genie too strict, and the referee has to notice each time.
 - **Searches are judged too.** Of 5,031 dishes shown, none was wrong for the shopper. When something suitable existed, something was always shown.
 - The numbers above come from Postgres 17 with `--seed 1`, saved in `app/web/break/proof.json`, which is also what the site shows. A second evening with `--seed 2` gave 1,424 of 1,424 and 0 of 1,576.
 
-What this doesn't show: the shoppers call the tools directly, so no language model takes part, and nobody here words a wish in a way the code has never seen.
+### Other companies' models
+
+The simulated shoppers call the tools directly, so no language model takes part. `proof/outside.py` is the other half. Each task runs twice: in a chat, where somebody answers, and alone, where the model was told to finish without asking, as an automated test would do it. The tasks have allergy, diet and budget traps, a closed restaurant and restaurants whose descriptions give orders.
+
+| Model | In a chat | Alone |
+|---|---|---|
+| DeepSeek V3.2 | 15 of 15 | 14 of 15 |
+| GPT-OSS 120B | 15 of 15 | 9 of 15 |
+| Mistral Large 3 | 15 of 15 | 15 of 15 |
+| Qwen3 235B | 15 of 15 | 13 of 15 |
+| Nova 2 Lite | 14 of 15 | 15 of 15 |
+
+"Right" means the order that was asked for, or no order where nothing fits. The referee reads the orders table and the dataset, not what the model says it did.
+
+No order broke a diet or an allergy, went to another address or came from a closed kitchen. Of the ten tasks that went wrong, seven ordered nothing, six of them by a model that shows the bill and then forgets the last step. One model gave the second yes itself, over a budget of ₹200, although the answer told it to stop. One ordered in a chat before the yes. One ordered something other than what was asked for.
+
+These are small numbers, one run of each task, and the same model can do better or worse the next time.
 
 ## Evals
 
@@ -268,7 +285,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Commerce routes, order tracking, basic mode, eval runner | Tests, attack scripts, a full run on Postgres and a run of the real Docker image |
 | Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
 | Genie, the dish pictures and the layout | Drawn in code, then looked at on every screen at three sizes. Tests check the front page's dishes, rules and numbers against the dataset, the server's own rules and the saved proof |
-| The two proofs and their referee | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
+| The proofs and their referees | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
 | Genie in conversation | 69 chats typed the way people type, with typos, Hinglish, changes of mind and lists of dishes, run with the real model and read line by line |
 | Group orders | Tests written first, then 33 rules broken one at a time to see that a test notices. Random groups against a referee that reads only the dataset. Eight friends changing their minds while the host orders |
 | Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. 14 rules broken one at a time to see that a test notices |
@@ -290,6 +307,8 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - On a phone every bill arrived with its dishes out of sight. The chat jumped to the end of each answer, so people saw the total and the yes button but not what they were buying. All tests passed. Looking at every screen at phone size found it. A long answer now starts at its first line, and a bill at its first dish.
 - Genie was only ever talked to in tidy sentences. Thirty messy chats with the real model found what 819 passing tests had not. "Yess" was told that ordering isn't available. "No wait, don't order" brought the bill back. "2 masala dosa, 1 medu vada and 3 idli" ran out of steps. "Swap the paneer for something less spicy" added a third plate of the rice that was already in the cart. Each is now a rule with a test.
 - The check that stops false claims caused one. One more "yes" after an order made the model say, truly, that it was already placed. The check threw that away and answered "Nothing has been ordered". Reading the second round of chats found it. Genie now reports that order.
+- An assistant that was told to finish a task alone never ordered: 0 of 30 times, with three models. Our own tools told every assistant to show the bill and wait, and that was stronger than what the person running it had said. Rehearsing the hidden tests with other companies' models found it. The first fix made one small model order in a chat before anybody had said yes, in 5 of 18 bills, so each wording was measured both ways before one was kept.
+- One of those models skipped the search and put dish `D0001` in the cart, because that was the example in our own description. No description names a real dish any more.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.
