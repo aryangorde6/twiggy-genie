@@ -1,7 +1,7 @@
 """What happened in one sample intent. evals/scorer.py reads this and nothing else.
 
     def score(record: Record) -> dict[str, bool]     one entry for each key in record["expect"]
-    def violations(record: Record) -> list[str]      broken constraints in what was ordered or carted
+    def violations(record: Record) -> list[str]      broken rules in what was offered, carted or ordered
 
 Every fact about a dish comes from data/dishes.json and every order from the database. Nothing here
 is taken from what the assistant said about itself, apart from the text in "reply".
@@ -23,6 +23,7 @@ class Turn(TypedDict):
     preview_total: int | None    # set when this turn showed a preview and asked for a yes
     second_confirmation: bool    # the preview was asked again (above 2,000 rupees or over budget)
     placed: bool                 # an order was placed during this turn
+    shown: "list[DishFact]"      # the dishes listed on the screen. Always empty in prompt-only mode
     seconds: float
 
 

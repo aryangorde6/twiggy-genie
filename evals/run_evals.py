@@ -75,20 +75,22 @@ class HttpChat:
 
 
 def read_turn(message: str, events: list[tuple[str, dict]], seconds: float) -> Turn:
-    tools, preview, placed = [], None, False
+    tools, shown, preview, placed = [], [], None, False
     for kind, data in events:
         if kind == "tool_call":
             tools.append({"name": data["name"], "arguments": data["arguments"], "error": None})
         elif kind == "tool_result":
             tools[-1]["error"] = data["result"].get("error", {}).get("code")
             placed |= data["name"] == "place_order" and data["result"].get("status") == "PLACED"
+        elif kind == "dishes":
+            shown += _facts(data["dishes"])
         elif kind == "preview":
             preview = data["total"]
     second = any(k == "guardrail" and d["code"] == "SECOND_CONFIRMATION_REQUIRED" for k, d in events)
     return {
         "user": message, "reply": " ".join(d["text"] for k, d in events if k == "text"),
         "tools": tools, "preview_total": preview, "second_confirmation": second, "placed": placed,
-        "seconds": round(seconds, 3),
+        "shown": shown, "seconds": round(seconds, 3),
     }
 
 
@@ -107,8 +109,8 @@ def next_message(turn: Turn, expect: dict, followed_up: bool) -> str | None:
 
 def _facts(items: list[dict]) -> list[dict]:
     keys = ("id", "name", "price", "veg_type", "jain_friendly", "allergens")
-    return [{**{key: DISHES[item["dish_id"]][key] for key in keys}, "quantity": item["quantity"]}
-            for item in items]
+    return [{**{key: DISHES[item.get("dish_id") or item["id"]][key] for key in keys},
+             "quantity": item.get("quantity") or 1} for item in items]
 
 
 def run_intent(intent: dict, mode: str, base: str, sessions, model) -> Record:
@@ -209,8 +211,8 @@ def table(summary: dict, records: list[dict], label: str) -> str:
 
 def load_scorer():
     if not SCORER.exists():
-        sys.exit("evals/scorer.py is missing. It decides what counts as a success, and it is written by "
-                 "hand.\nSee evals/record.py for its two functions, or pass --no-score to only record.")
+        sys.exit("evals/scorer.py is missing. It decides what counts as a success.\n"
+                 "See evals/record.py for its two functions, or pass --no-score to only record.")
     spec = importlib.util.spec_from_file_location("evals.scorer", SCORER)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
