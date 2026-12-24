@@ -15,6 +15,7 @@ from app.config import Settings
 from app.guardrails import normalize_allergens
 from app.models import Dish, Restaurant
 from app.services import common
+from app.services.phrases import parse
 from app.services.search import dishes_by_id, names_food
 from app.tools import TOOLS, call_tool
 
@@ -99,12 +100,22 @@ class Genie(Shortcuts):
         dishes = [self.known[key] for key in wanted if key in self.known][:3]
         if not dishes:
             return False
+        limit = parse(self.turn.message).max_price
+        dearer = bool(limit) and all(dish["price"] > limit for dish in dishes)
+        if limit and not dearer:
+            dishes = [dish for dish in dishes if dish["price"] <= limit]
         amount = args.get("quantity")
         amount = max(1, min(amount, 20)) if isinstance(amount, int) else 1
+        if amount == 1:  # The model leaves it out at times.
+            amount = self._portions()
         message = self._honest(str(args.get("message", ""))[:600].strip(), profile)
         if message is None:
             yield from self._correct_status(profile)
             return True
+        if dearer:
+            # A model listed ₹270 dishes for "under 100" and praised them for being cheap.
+            over = f"Yeh ₹{limit} se zyada ke hain." if self.hindi else f"These cost more than ₹{limit}."
+            message = f"{over} {message}"
         yield from self.offer([{**dish, "quantity": amount} for dish in dishes])
         yield from self.say(f"{message}\n{basic._listing(dishes)}".strip())
         return True
@@ -117,6 +128,17 @@ class Genie(Shortcuts):
             found |= {dish["id"] for dish in details.get("options", [])}
             found |= {dish["id"] for venue in details.get("matches", []) for dish in venue["dishes"]}
         return found
+
+    def _portions(self) -> int:
+        """How many they asked for, also while Genie still had nothing to show for "biryani for two"."""
+        if said := policy.portions(self.turn.message):
+            return said
+        for message in reversed(self.turn.history):
+            if (message["details"] or {}).keys() & {"options", "preview", "order_status"}:
+                break  # That request got its answer. A new one starts from one portion.
+            if message["role"] == "user" and (said := policy.portions(message["text"])):
+                return said
+        return 1
 
     def _names(self) -> set[str]:
         """What the dishes found so far are called, without their size."""
@@ -139,6 +161,8 @@ class Genie(Shortcuts):
         if not wanted:
             return common.error("INVALID_INPUT", "dishes: expected a list of dish_id and quantity.")
         cart = self._cart()
+        if list(wanted.values()) == [1] and not cart["items"]:
+            wanted = dict.fromkeys(wanted, self._portions())
         have = {item["dish_id"]: item["quantity"] for item in cart["items"] if not item["person"]}
         leaving = [key for key, quantity in wanted.items() if quantity == 0 and key in have]
         coming = [key for key, quantity in wanted.items() if quantity and quantity != have.get(key)]

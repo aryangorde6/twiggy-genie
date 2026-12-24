@@ -100,3 +100,21 @@ def test_only_the_chat_has_show_dishes():
 
     assert "show_dishes" in [tool["name"] for tool in prompts.declarations()] and "show_dishes" not in TOOLS
     assert basic._listing([]) == "" and clean({"dish_ids": ["D1"]}) == {"dish_ids": ["D1"]}
+
+
+def shows(*dishes):
+    return ScriptedModel([Reply(tool="get_menu", arguments={"restaurant_id": "R001"}),
+                          Reply(tool="show_dishes", arguments={"dish_ids": list(dishes), "message": "Good and cheap."})])
+
+
+def test_a_list_above_the_limit_says_so(sessions):
+    """With the ask-or-act rules, a model answered "under 100" with ₹270 dishes and called one the cheapest."""
+    _, events = run(sessions, shows("D0001", "D0004"), "something under 100")
+    assert [dish["price"] for dish in data(events, "dishes")[0]["dishes"]] == [343, 286]
+    assert data(events, "text")[-1]["text"].startswith("These cost more than ₹100. Good and cheap.")
+
+
+def test_a_dish_above_the_limit_is_left_out_when_another_fits(sessions):
+    _, events = run(sessions, shows("D0001", "D0004"), "something under 300")
+    assert [dish["price"] for dish in data(events, "dishes")[0]["dishes"]] == [286]
+    assert "cost more" not in data(events, "text")[-1]["text"]

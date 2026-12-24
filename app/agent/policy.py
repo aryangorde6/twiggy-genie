@@ -96,6 +96,25 @@ _MOST = re.compile(
     + r"|(?P<last>last|aakhri))(?: (?:one|option|dish|wa{1,2}l[aei]))?(?: (?:please|pls|ji|bhai|yaar|dedo|de do|then))*")
 
 
+_COUNT = r"(\d{1,2}|" + "|".join([*_AMOUNTS, "char", "six", "seven", "eight", "nine", "ten"]) + r")"
+_COUNTS = _AMOUNTS | {"char": 4, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_PORTIONS = re.compile(
+    rf"\bfor {_COUNT}(?: (?:people|persons|pax|of us|friends))?(?= |$)(?! (?:rs|rupees?|min\w*|hours?|days?))|"
+    rf"\b{_COUNT} (?:people|persons|portions?|plates?|servings?|log|logon)\b|"
+    rf"^(?:please )?(?:order|get|need|want|add)(?: me| us)? {_COUNT} (?!(?:of|or|with|under|rs|rupees?|min\w*|more)\b)")
+_FOR_ONE = re.compile(r"\b(?:for me|for myself|just me|mere liye)\b")
+
+
+def portions(text: str) -> int | None:
+    """The 2 in "biryani for two", the 10 in "order 10 paneer biryanis". None when no number is said."""
+    text = _plain(text)
+    if match := _PORTIONS.search(text):
+        said = next(filter(None, match.groups()))
+        number = _COUNTS.get(said) or int(said)
+        return number if 1 <= number <= 20 else None
+    return 1 if _FOR_ONE.search(text) else None
+
+
 def pick_most(text: str) -> str | None:
     """"The cheapest one" and "the last one", when that is all the message says. Names what to compare."""
     match = _MOST.fullmatch(" ".join(re.sub(r"[\W_]+", " ", text.casefold()).split()))

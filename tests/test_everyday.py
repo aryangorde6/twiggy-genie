@@ -65,6 +65,50 @@ def test_a_soothing_claim_is_still_a_claim(text):
     assert policy.claims_placement(text)
 
 
+# How many
+
+
+@pytest.mark.parametrize("text, number", [
+    ("chicken biryani for two", 2), ("order 10 paneer biryanis for the office", 10), ("2 plates idli", 2),
+    ("something for 2 under 500", 2), ("do log ke liye thali", 2), ("dinner for four under 900", 4),
+    ("dinner for me", 1), ("order 1 biryani", 1),
+    ("dosa for 300", None), ("ready in 20 minutes for 30 rupees", None), ("add the first one", None),
+    ("add 1", None), ("i want two of those", None), ("make it two", None), ("order 50 idlis", None),
+    ("order something spicy under 300 that arrives in 30 minutes", None),
+])
+def test_portions_are_read_from_the_shoppers_own_words(text, number):
+    assert policy.portions(text) == number
+
+
+def test_for_two_is_not_forgotten_when_the_dish_is_not_sold(sessions):
+    """The first scored run found this: no chicken biryani in Pune, then one plate of the dish they picked."""
+    chat, _ = run(sessions, ScriptedModel([Reply(text="No place sells that. Would you like a dosa instead?")]),
+                  "chicken biryani for two")
+    run(sessions, ScriptedModel([change(("D0001", 1))]), "yes, the masala one", chat)
+    assert cart(sessions) == {"Mysore Masala Dosa": 2}
+
+
+def test_a_list_for_two_adds_two_even_when_the_model_leaves_it_out(sessions):
+    chat, _ = run(sessions, Picky(), "dosa for two")
+    _, events = run(sessions, ScriptedModel([]), "add the first one", chat)
+    assert data(events, "preview")[0]["cart"]["items"][0]["quantity"] == 2
+
+
+def test_an_answered_request_does_not_set_the_portions_of_the_next_one(sessions):
+    chat, _ = run(sessions, Picky(), "dosa for two")
+    run(sessions, Picky(), "actually something mild", chat)
+    _, events = run(sessions, ScriptedModel([]), "add the first one", chat)
+    assert data(events, "preview")[0]["cart"]["items"][0]["quantity"] == 1
+
+
+def test_one_for_themselves_and_a_second_dish_stay_one(sessions):
+    chat, _ = run(sessions, ScriptedModel([Reply(text="Nothing like that. A dosa instead?")]), "biryani for two")
+    run(sessions, ScriptedModel([change(("D0001", 1))]), "yes, but only for me", chat)
+    assert cart(sessions) == {"Mysore Masala Dosa": 1}
+    run(sessions, ScriptedModel([change(("D0004", 1))]), "and an upma", chat)
+    assert list(cart(sessions).values()) == [1, 1]
+
+
 # Another restaurant
 
 

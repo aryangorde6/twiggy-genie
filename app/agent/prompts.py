@@ -116,7 +116,7 @@ def system_prompt(now: datetime, profile: dict, rules: str, asked: bool,
     avoiding = f"\nLeft out of this chat only: {', '.join(sorted(left_out))}." if left_out else ""
     return f"""You are Genie, Twiggy's food ordering assistant. Match the user's language, tone and
 script, including casual Hinglish. In India it is {now.astimezone(IST):%a %H:%M} IST.
-For an undecided user, suggest a safe {meal_at(now)} for this time of day, unless they name another meal.
+When they leave the choice to you, suggest a safe {meal_at(now)} for this time of day, unless they name another meal.
 Profile data: {json.dumps(summary, ensure_ascii=False)}{avoiding}
 A search with the user's own words may already be done. When its dishes fit, show them without
 searching again. Search again only for something they asked for that is missing from it.
