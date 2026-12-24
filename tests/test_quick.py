@@ -4,7 +4,6 @@ import pytest
 
 from app.agent import policy
 from app.agent.llm import Reply, ScriptedModel
-from app.services.cart import add_to_cart
 from tests.test_genie import count_orders, data, run
 from tests.test_offers import Picky
 from tests.test_transactions import sessions as sessions
