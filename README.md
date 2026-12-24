@@ -141,7 +141,7 @@ Some assistant apps can show a server's own cards (the MCP Apps standard). There
 
 | Tool | What it does |
 |---|---|
-| `search_restaurants` | Finds safe dishes in the shopper's city by words, cuisine, price, rating, spice and delivery time |
+| `search_restaurants` | Finds safe dishes in the shopper's city by words, cuisine, price, rating, spice and delivery time. Several dishes in one request are looked for at one restaurant |
 | `get_menu` | Shows a full menu, with each dish marked safe or not and why |
 | `add_to_cart` | Adds a dish by its id, unless a rule forbids it |
 | `view_cart` | Shows the items, total, delivery time and warnings |
@@ -199,7 +199,7 @@ docker run --rm -p 8080:8080 twiggy-genie
 uv run pytest
 ```
 
-There are about 800 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
+There are about 900 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
 
 ```bash
 docker run -d --rm --name twiggy-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=local-test-only postgres:17-alpine
@@ -269,6 +269,7 @@ AI coding assistants wrote the first version of the code, tests and documents in
 | Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
 | Genie, the dish pictures and the layout | Drawn in code, then looked at on every screen at three sizes. Tests check the front page's dishes, rules and numbers against the dataset, the server's own rules and the saved proof |
 | The two proofs and their referee | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
+| Genie in conversation | 69 chats typed the way people type, with typos, Hinglish, changes of mind and lists of dishes, run with the real model and read line by line |
 | Group orders | Tests written first, then 33 rules broken one at a time to see that a test notices. Random groups against a referee that reads only the dataset. Eight friends changing their minds while the host orders |
 | Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. 14 rules broken one at a time to see that a test notices |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
@@ -287,6 +288,8 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - "Hi, something spicy under 300" found nothing, because the search took "hi" for a dish nobody sells. Watching the "Watch one order" demo stumble over "Oh, right" found it. 61 of 204 requests with everyday small talk around them gave a different answer from the plain request. Now none does.
 - The architecture page said a bill's id never appears in a log. The page that opens the bill sends the id to the server, whose own log then had it. Planning the links for group orders found it. The log now leaves such secrets out, and a test reads what the server prints.
 - On a phone every bill arrived with its dishes out of sight. The chat jumped to the end of each answer, so people saw the total and the yes button but not what they were buying. All tests passed. Looking at every screen at phone size found it. A long answer now starts at its first line, and a bill at its first dish.
+- Genie was only ever talked to in tidy sentences. Thirty messy chats with the real model found what 819 passing tests had not. "Yess" was told that ordering isn't available. "No wait, don't order" brought the bill back. "2 masala dosa, 1 medu vada and 3 idli" ran out of steps. "Swap the paneer for something less spicy" added a third plate of the rice that was already in the cart. Each is now a rule with a test.
+- The check that stops false claims caused one. One more "yes" after an order made the model say, truly, that it was already placed. The check threw that away and answered "Nothing has been ordered". Reading the second round of chats found it. Genie now reports that order.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

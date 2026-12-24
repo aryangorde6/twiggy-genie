@@ -40,7 +40,7 @@ flowchart LR
 - **The tool registry** (`app/tools.py`) holds each tool once: its input schema, its output schema and the function that does the work. Every search, cart change and order goes through its `call_tool`, whether it came from `/mcp`, Genie or the REST routes, so a rule can't hold in one place and be missing in another.
 - **The services** (`app/services/`) do the work inside one database transaction per call.
 - **The guardrails** (`app/guardrails.py`) are plain functions on plain values. They don't touch the database, the network or the model, so each rule can be tested on its own.
-- **Genie** (`app/agent/`) is a loop. It asks the model for one step, runs that step, and shows the result to the model again, at most eight tool calls per message.
+- **Genie** (`app/agent/`) is a loop. It asks the model for one step, runs that step, and shows the result to the model again, at most twelve tool calls per message. Plain requests never reach the model: `shortcuts.py` answers those.
 
 ## One order, step by step
 
@@ -190,17 +190,23 @@ The host's cart and the friends' pages ask the server for news every four second
 
 Genie works down this list. Only the last line involves the model.
 
-1. **A yes to the bill it just showed** places the order, and that ends the turn. "yes", "place it" and "haan" count. "ok", "sure" and a thumbs-up show the bill again, because they are easy to say without meaning to spend money.
-2. **A stated allergy** ("I'm allergic to peanuts") is saved to the profile, Genie says so, and the rest of the message is then handled with that allergy in force. "No paneer" only applies to this chat. A question saves nothing.
-3. **A clear edit** ("make it two", "remove the naan", "swap the paneer for something less spicy") is done straight away. Genie asks only when the cart is empty or two items fit the words.
-4. **"My usual"** adds the dish this shopper has ordered most, if it is available and still safe for them.
-5. **Asking for the bill** ("review my order", "bill dikhao") shows it. So does a yes that comes later than the bill, for example after a question about the dish. It gets a new bill to approve, never an order.
-6. **A plain pick** ("add the first one", "2", "pehla wala") comes from the list the server wrote, so the server adds that dish and shows the bill. "Add 2" could mean two of something, so that one is left to the model.
-7. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
+1. **A yes to the bill it just showed** places the order, and that ends the turn. "yes", "yesss", "ok, place it" and "haan" count. "ok", "sure" and a thumbs-up alone show the bill again, because they are easy to say without meaning to spend money.
+2. **A no to that bill** ("no wait, don't order") puts it away. Nothing is ordered and the cart stays. "No, I want Chinese" goes on, so it is a request.
+3. **A yes to "shall I empty your cart?"** One order comes from one restaurant. When a pick comes from another one, Genie names what would be lost and waits. Neither the server nor the model throws a cart away for that by itself.
+4. **A stated allergy** ("I'm allergic to peanuts") is saved to the profile, Genie says so, and the rest of the message is then handled with that allergy in force. "No paneer" only applies to this chat. A question saves nothing.
+5. **A clear edit** ("make it two", "remove the naan", "swap the paneer for something less spicy") is done straight away. A swap looks for the same kind of food at about the same price, and says what changed. Genie asks only when the cart is empty or two items fit the words.
+6. **"My usual"** adds the dish this shopper has ordered most, if it is available and still safe for them.
+7. **Asking for the bill** ("what's in my cart", "bill dikhao") shows it. So does a yes that comes later than the bill, for example after a question about the dish. It gets a new bill to approve, never an order.
+8. **A plain pick** ("add the first one", "2", "pehla wala", "the cheapest", "the last one") comes from the list the server wrote, so the server adds that dish and shows the bill. "Add 2" could mean two of something, so that one is left to the model. A number the list doesn't have is answered with the list.
+9. **Anything else** goes to the model, along with the rules in `app/agent/ask_vs_act.md` when that file is present, or a one-line default.
 
 **The first search doesn't wait for the model.** When a chat opens by naming food, a diet or a limit, the server searches with the shopper's own words and hands the model the results. Every model step takes two to five seconds. Over the 40 sample requests the usual first answer went from 6.9 to 4.2 seconds, and a plain pick from about 5 seconds to none. The model also stopped narrowing its first search so far that it missed dishes that fit.
 
 **When it recommends dishes, the model only picks their ids.** Its chat-only `show_dishes` step takes up to three, and the server writes the numbered list with names, prices and minutes from its own data. That list is what gets remembered, so "the first one" means the same dish to the shopper, the page and the model. Ids the server didn't just find are refused.
+
+**The model changes a cart in one step.** It doesn't get `add_to_cart` and `update_cart_item`. Its chat-only `change_cart` says how many of each dish the cart should hold in the end, and the server does the adding and removing through the same registry, with every step in the trace, and then shows the bill. So "two masala dosas, a vada and three idlis" takes one call to the model after the search. Before, it took one call for every dish and ran out of steps. If a dish is refused, the model hears why and nothing it was meant to replace is lost.
+
+**A list of dishes is looked for at one restaurant.** `search_restaurants` splits "butter chicken with jeera rice and gulab jamun" into its three dishes, returns the kitchens that sell the most of them, and says so when none sells all. "Something veg for my friend" beside a chicken dish is a wish of its own, not a rule for the whole order. Outside assistants get the same.
 
 **Genie never asks for a yes without a bill on the screen.** When the model's answer does so in its own words, the server keeps the answer and puts the real bill under it.
 
@@ -226,7 +232,7 @@ Diet and allergies are checked five times: in search, on the menu, when a dish i
 
 On top of that, lines that look like instructions are taken out of the description and `description_flagged` is set. Genie's model never sees a flagged description.
 
-**What the model says is checked too.** If a reply claims that an order was placed, Genie drops it and answers from the database.
+**What the model says is checked too.** If a reply claims that an order was placed, Genie drops the claim and answers from the database. If a reply says that ordering isn't possible here, or promises to place an order or take a payment, the shopper gets the bill instead. "These are the cheapest" with no list under it goes back to the model once. A tool call written out as text is read as the call it is, or thrown away.
 
 **A spoken yes** goes through the same check as a typed one. Three things come before it. The microphone opens only when it is pressed, and never while Genie is talking. Genie reads the bill from the server's figures, in words that contain no yes. With a bill on the screen, spoken words wait 2.5 seconds beside a Stop button before they are sent.
 
@@ -323,7 +329,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 |---|---|---|
 | One small server, not a serverless platform | Always awake, so no slow first visit. A fixed price | One machine to keep updated, and a restart means about a minute without service |
 | One service for the API, `/mcp` and the page | One link, one deploy, one set of rules | The parts can't be scaled separately |
-| A hand-written agent loop, not a framework | Every step is in one file that can be read and explained | Things a framework includes, such as retries and streaming, had to be written |
+| A hand-written agent loop, not a framework | Every step is in two files that can be read and explained | Things a framework includes, such as retries and streaming, had to be written |
 | Code decides yes, edits and status messages. The model handles the rest | The risky moments behave the same every time and can be tested without a model | Those code paths know English, Hinglish and Hindi only |
 | Hindi script is spelled out in Latin letters before any rule reads it (`app/hindi.py`) | One set of rules for "mungfali nahi" and "मूंगफली नहीं", so they can't disagree. The model still sees the original | A word table to keep. Words outside it are spelled by sound, which can miss |
 | Voice uses the browser's own speech tools | No sound reaches the server, no extra service or cost | Quality depends on the browser, and one that can't listen gets no button. In Chrome the sound goes to Google |
@@ -366,7 +372,8 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/services/search.py`, `app/services/phrases.py` | Search, and reading a whole sentence such as "no nuts, under 300" |
 | `app/hindi.py` | Hindi script to the Latin spellings the rules know |
 | `app/agent/loop.py` | Genie's loop |
-| `app/agent/policy.py` | What counts as a yes, and what a reply may claim |
+| `app/agent/shortcuts.py` | What Genie does without the model: picks, edits, a no, another restaurant |
+| `app/agent/policy.py` | What counts as a yes or a no, and what a reply may claim |
 | `app/agent/basic.py` | Genie without the model |
 | `app/api/` | Accounts, the Commerce API, the chat stream and security headers |
 | `app/web/` | The web page and the "Try to break it" page. `js/genie.js` draws Genie, whose face follows the events of a turn, and `js/plates.js` draws all 46 dishes on the menu, because the dataset has no photos. The typeface is Anek, served from `fonts/` with its open licence |
