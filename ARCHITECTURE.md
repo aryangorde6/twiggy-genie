@@ -52,13 +52,14 @@ sequenceDiagram
     participant Tools as Tool registry
     participant DB as Database
     Shopper->>Genie: spicy dosa under 300
-    Genie->>Model: message, profile, tools (place_order is not listed)
-    Model-->>Genie: search_restaurants
-    Genie->>Tools: run it as this shopper
+    Genie->>Tools: search with the shopper's own words
     Tools-->>Genie: only dishes that are safe for them
-    Genie-->>Shopper: a few options
+    Genie->>Model: message, profile, results, tools (place_order is not listed)
+    Model-->>Genie: show_dishes, with the ids it picked
+    Genie-->>Shopper: a numbered list, written by the server
     Shopper->>Genie: the first one
-    Model-->>Genie: add_to_cart, then preview_order
+    Note over Genie,Model: The model is not called for a plain pick
+    Genie->>Tools: add_to_cart, then preview_order
     Tools->>DB: save a confirmation id for this exact cart
     Genie-->>Shopper: the bill, and a request for a yes
     Shopper->>Genie: yes
