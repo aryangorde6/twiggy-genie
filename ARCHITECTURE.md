@@ -197,8 +197,8 @@ The host's cart and the friends' pages ask the server for news every four second
 
 Genie works down this list. Only the last line involves the model.
 
-1. **A yes to the bill it just showed** places the order, and that ends the turn. "yes", "yesss", "ok, place it", "haan" and "theek hai" count. "ok", "sure" and a thumbs-up alone show the bill again, because they are easy to say without meaning to spend money.
-2. **A no to that bill** ("no wait, don't order") puts it away. Nothing is ordered and the cart stays. "No, I want Chinese" goes on, so it is a request.
+1. **A yes to the bill it just showed** places the order, and that ends the turn. "yes", "yesss", "ok, place it", "haan" and "theek hai" count. "ok", "sure" and a thumbs-up alone show the bill again, because they are easy to say without meaning to spend money. So does what is made of yes words and isn't a yes, such as "haan ya na" (yes or no?) and "ha ha".
+2. **A no to that bill** ("no wait, don't order", "na confirm karo") puts it away. Nothing is ordered and the cart stays. "No, I want Chinese" goes on, so it is a request.
 3. **A yes to "shall I empty your cart?"** One order comes from one restaurant. When a pick comes from another one, Genie names what would be lost and waits. Neither the server nor the model throws a cart away for that by itself.
 4. **A stated allergy** ("I'm allergic to peanuts") is saved to the profile, Genie says so, and the rest of the message is then handled with that allergy in force. "No paneer" only applies to this chat. A question saves nothing.
 5. **A clear edit** ("make it two", "remove the naan", "swap the paneer for something less spicy") is done straight away. A swap looks for the same kind of food at about the same price, and says what changed. Genie asks only when the cart is empty or two items fit the words.
@@ -327,7 +327,7 @@ The web page follows an order over server-sent events. Each connection starts wi
 - **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input. `/docs` is the one page that loads files from elsewhere: two, of an exact version, and the browser refuses them if a single byte changes.
 - **A group's link** is 16 random bytes and works for twelve hours. A friend's cookie holds 32 more, stored as a hash. The link can't show an address, a budget or an allergy.
 - **Rate limits** cover sign-up, login, codes, test tokens, connecting an app, group orders, chat and order tracking. On top of that, `/mcp` and the API take 600 requests a minute from one shopper and 1,800 from one network address. Searches are the only request that costs real work, so they have a lower limit of their own. These are counted in memory, because a database row for every tool call would cost more than the call. A request may hold 64,000 bytes, and a person can follow ten orders at a time.
-- **Inputs** are size-limited and typed. Unknown fields are refused.
+- **Inputs** are size-limited and typed. Unknown fields are refused. The patterns that read a message are timed on long, repetitive texts, because one slow pattern would stop everybody (`test_a_long_message_is_read_at_once`).
 - **The logs** hold no search, message, email, password, token, link or bill id.
 - **What there is nothing of:** no file uploads, no webhooks coming in, no JSON web tokens (tokens are random and looked up), no source maps, because there is no build step, and no request to an address that a visitor gave us.
 

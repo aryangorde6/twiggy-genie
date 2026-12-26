@@ -1,17 +1,21 @@
 """Sentences that independent reviewers and other assistants tried, and that were read wrongly before."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
-from app.hindi import to_latin
 from app.agent import policy
-from app.services.cart import add_to_cart
 from app.agent.llm import ScriptedModel
 from app.agent.preferences import exclusions, mentions_allergies
 from app.guardrails import normalize_allergens, unknown_allergens
+from app.hindi import to_latin
+from app.services.cart import add_to_cart
 from app.services.phrases import parse
 from app.services.search import search_restaurants
-from tests.test_transactions import sessions as sessions
 from tests.test_genie import data, run
+from tests.test_transactions import sessions as sessions
 
 
 def shown(db, user, query, **filters):
@@ -231,3 +235,19 @@ def test_an_unclear_yes_gets_the_bill_again(sessions, said):
     cid, _ = run(sessions, ScriptedModel([]), "show my bill")
     _, events = run(sessions, ScriptedModel([]), said, cid)
     assert data(events, "preview") and not data(events, "order_status")
+
+
+def test_a_long_message_is_read_at_once():
+    """One message of repeated yes words once stopped the whole server. In a process of its own, so that it can be stopped."""
+    code = """
+from app.agent import policy, preferences
+from app.hindi import to_latin
+from app.services import phrases
+for unit in ("ok", "na", "ha", "please", "haan ji", "order it", "please order", "yes please order", "cancel it", "ok na", "no egg", "egg, ",
+             "i'm allergic to ", "because ", "and ", "2 ", "a", "-", ",", " ", "ना ", "हाँ जी "):
+    said = (f"{unit} " * 1000)[:994] + " hello"
+    for rule in (policy.is_yes, policy.is_no, policy.is_weak_yes, policy.is_unsure, policy.wants_cancel, policy.asks_for_yes, to_latin,
+                 preferences.mentions_allergies, preferences.exclusions, preferences.fine_again, phrases.parse):
+        rule(said)
+"""
+    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], timeout=30, check=True)

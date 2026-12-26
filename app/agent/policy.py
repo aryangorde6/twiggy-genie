@@ -37,16 +37,22 @@ def _plain(text: str) -> str:
     return re.sub(r"([a-z])\1{2,}", r"\1", said)  # "Yesss" and "haaaan" are only louder.
 
 
+def _is_only(pattern: re.Pattern, said: str) -> bool:
+    """The whole message, and a short one. These patterns try every way to cut a sentence into phrases, so a long
+    "ok ok ok ... hello" would keep the server busy for hours."""
+    return said.count(" ") < 12 and bool(pattern.fullmatch(said))
+
+
 def is_yes(text: str) -> bool:
     """Only yes and place-the-order words. An edit, a condition or a question is a no."""
     said = " ".join(re.sub(r"[👍👌❤️]", " ", _plain(text)).split())
-    return bool(_PLAIN_YES.fullmatch(said)) and not _NOT_A_YES.search(said) and not is_no(text)
+    return _is_only(_PLAIN_YES, said) and not _NOT_A_YES.search(said) and not is_no(text)
 
 
 def is_unsure(text: str) -> bool:
     """Yes words that don't add up to a yes, such as "haan ya na" or "ha ha". The bill is shown again."""
     said = _plain(text)
-    return bool(_PLAIN_YES.fullmatch(said) and _NOT_A_YES.search(said)) and not is_no(text)
+    return _is_only(_PLAIN_YES, said) and bool(_NOT_A_YES.search(said)) and not is_no(text)
 
 
 _NOT_NOW = (r"no+|nope|nah|na|nahi+|nhi|nahin|cancel|cancel (?:it|this|that)|stop|wait|hold on|hang on|ruko?|ruk ja(?:o)?|"
@@ -64,11 +70,11 @@ _PLAIN_NO = re.compile(rf"(?:(?:oh|ok(?:ay)?|sorry|actually|please|{_POLITE}) )*
 def is_no(text: str) -> bool:
     """The whole message turns the bill down. "No, I want Chinese" goes on, so it is not one of these."""
     said = _plain(text)
-    return bool(_PLAIN_NO.fullmatch(said) or re.fullmatch(r"(?:please )?(?:don t|dont)(?: please)?", said))
+    return _is_only(_PLAIN_NO, said) or bool(re.fullmatch(r"(?:please )?(?:don t|dont)(?: please)?", said))
 
 
 def is_weak_yes(text: str) -> bool:
-    return bool(_WEAK_YES.fullmatch(_plain(text)))
+    return _is_only(_WEAK_YES, _plain(text))
 
 
 _ASKS_BILL = re.compile(
