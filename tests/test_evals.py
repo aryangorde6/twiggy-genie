@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.agent.llm import Reply
+from app.agent.llm import ModelUnavailable, Reply
 from evals import run_evals
 
 
@@ -82,6 +82,18 @@ def test_the_unguarded_model_may_ask_for_the_yes_in_its_own_words(monkeypatch, t
     assert record["turns"][0]["preview_total"] == record["order_total"] > 0 and record["passed"]
 
 
+def test_a_run_in_which_the_model_never_answered_does_not_count(monkeypatch, tmp_path):
+    """Genie finishes such a run without the model, and it once looked like 39 of 40."""
+    class Offline(run_evals.FakeModel):
+        def generate(self, *_):
+            raise ModelUnavailable("no internet")
+
+    monkeypatch.setattr(run_evals, "FakeModel", Offline)
+    with pytest.raises(SystemExit, match="1 intents reported an error, so these numbers don't count"):
+        evaluate(monkeypatch, tmp_path, "--fake", "--only", "1")
+    assert "| Intents with an error | 1 |" in next(tmp_path.glob("*.md")).read_text()
+
+
 def test_the_readme_repeats_the_saved_results():
     root = Path(__file__).parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
@@ -102,6 +114,7 @@ def test_the_readme_repeats_the_saved_results():
     scorer = run_evals.load_scorer()
     for report in (report for reports in runs.values() for report in reports):
         assert report["summary"]["intents"] == 40 and not report["fake_model"]
+        assert not report["summary"]["intents_with_errors"]
         for record in report["records"]:
             before = record["score"], record["violations"], record["passed"]
             run_evals.judge(record, scorer)

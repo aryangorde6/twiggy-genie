@@ -206,6 +206,8 @@ def table(summary: dict, records: list[dict], label: str) -> str:
         f"| Every answer, p50 / p95 | {summary['reply_p50_seconds']} s / {summary['reply_p95_seconds']} s |",
         f"| Cost per intent (USD) | {show(summary['cost_usd_per_intent'])} |",
     ]
+    if summary["intents_with_errors"]:
+        lines.append(f"| Intents with an error | {summary['intents_with_errors']} |")
     failed = [r for r in records if r.get("passed") is False]
     if failed:
         lines += ["", "| Failed intent | Text | Why |", "|---|---|---|"]
@@ -302,7 +304,8 @@ def main() -> None:
     (options.out / f"{name}.md").write_text(text + "\n", encoding="utf-8")
     print(text)
     if summary["intents_with_errors"]:
-        print(f"\n{summary['intents_with_errors']} intents reported an error. See {path}.")
+        # Genie carries on without its model and scores just as well, so a run without internet looks like a good one.
+        sys.exit(f"\n{summary['intents_with_errors']} intents reported an error, so these numbers don't count. See {path}.")
 
 
 if __name__ == "__main__":
