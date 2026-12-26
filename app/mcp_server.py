@@ -18,6 +18,7 @@ from app import card, connect
 from app.api.accounts import BUSY, within_pace
 from app.auth import valid_token
 from app.config import Settings
+from app.rows import act_for
 from app.services import common, orders
 from app.tools import INSTRUCTIONS, TOOLS, call_tool
 
@@ -51,6 +52,7 @@ def _question(sessions: sessionmaker, user_id: int, confirmation_id) -> types.In
     if not isinstance(confirmation_id, str):
         return None
     with sessions() as db:
+        act_for(db, user_id)
         message = orders.question_behind(db, user_id, confirmation_id)
     if message is None:
         return None

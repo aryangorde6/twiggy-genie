@@ -15,6 +15,7 @@ from app.auth import allow_request
 from app.guardrails import IST, KNOWN_ALLERGENS, words
 from app.hindi import to_latin
 from app.models import Chat, DailyCalls, Message
+from app.rows import act_for
 from app.services import common
 from app.services.search import food_words
 
@@ -76,6 +77,7 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
     with sessions.begin() as db:
         if not allow_request(db, str(uid), "chat", per_minute):
             raise ChatError(429, "Chat limit reached. Try again in a minute.")
+        act_for(db, uid)
         user = common.load_user(db, uid, lock=True)
         now = common.now()
         if chat_id is None:
@@ -102,6 +104,7 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
 def finish_turn(sessions: sessionmaker, turn: Turn, text: str, details: dict,
                 pending: str | None, asked: bool, left_out: frozenset[str] | None = None) -> None:
     with sessions.begin() as db:
+        act_for(db, turn.user_id)
         common.load_user(db, turn.user_id, lock=True)
         chat = db.get(Chat, (turn.user_id, turn.chat_id))
         if not chat or chat.active_turn != turn.turn_id:

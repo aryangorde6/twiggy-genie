@@ -1,0 +1,126 @@
+"""The row rules in Postgres: whose rows a transaction sees and changes, whatever its query asks for."""
+
+import logging
+
+import pytest
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import sessionmaker
+
+from app.auth import token_hash
+from app.config import Settings
+from app.db import Base, make_engine
+from app.models import ApiToken, CartItem, Message, Order, User
+from app.rows import RULES, SHARED, act_for, hold, protect
+from tests.databases import SERVER, as_the_app
+from tests.live import running_server
+from tests.test_security import Person
+
+on_postgres = pytest.mark.skipif(not SERVER, reason="needs TEST_DATABASE_URL")
+TABLES = [table for table in Base.metadata.sorted_tables if table.name in RULES]
+
+
+def test_every_table_has_a_rule_or_holds_nothing_about_a_person():
+    assert RULES.keys() | SHARED == Base.metadata.tables.keys() and not RULES.keys() & SHARED
+
+
+@pytest.fixture(scope="module")
+def town():
+    """Two people who have done everything there is to do, the app's own sessions, and the test's, which see it all."""
+    options = Settings(mcp_allowed_hosts="127.0.0.1:*", secret_key="s" * 32)
+    with running_server(settings=options) as (http, everything):
+        people = {}
+        for name in ("Asha", "Ravi"):
+            person, friend = Person(http, name), Person(http)
+            for _ in range(2):
+                person.send("POST", "/api/cart/items", {"dish_id": "D0001", "quantity": 1})
+                bill = person.send("POST", "/api/orders/preview").json()["confirmation_id"]
+                person.send("POST", "/api/orders", {"confirmation_id": bill})
+            person.send("POST", "/api/cart/items", {"dish_id": "D0001", "quantity": 1})
+            link = person.send("POST", "/api/group", {"limit_each": 900}).json()["group"]["link"]
+            friend.send("POST", f"/api/groups/{link}/me", {"name": "Fay", "diet": "nonveg", "allergens": []})
+            assert friend.send("PUT", f"/api/groups/{link}/dishes/D0001", {"quantity": 1}).status_code == 200
+            assert person.send("POST", "/api/chat", {"message": "dosa please"}).status_code == 200
+            assert person.send("POST", "/api/second-step", {"password": "correct passphrase"}).status_code == 200
+            app = {"client_id": person.send("POST", "/register", {"redirect_uris": ["https://x.example/cb"]}).json()["client_id"]}
+            person.send("POST", "/api/connect", app | {"redirect_uri": "https://x.example/cb", "code_challenge": "x" * 43, "allow": True})
+            with everything() as db:
+                people[name] = db.scalar(select(User.id).where(User.name == name))
+        engine = make_engine(as_the_app(everything.kw["bind"].url.render_as_string(hide_password=False)))
+        yield people["Asha"], people["Ravi"], sessionmaker(engine), everything
+        engine.dispose()
+        while Person.browsers:
+            Person.browsers.pop().close()
+
+
+def seen(sessions, user_id=None) -> dict[str, set[str]]:
+    """What a query without any condition brings back."""
+    with sessions() as db:
+        if user_id:
+            act_for(db, user_id)
+        return {table.name: set(map(repr, db.execute(select(table)).all())) for table in TABLES}
+
+
+@on_postgres
+def test_a_query_that_forgets_whose_rows_it_wants_gets_only_yours(town):
+    asha, ravi, sessions, everything = town
+    whole, hers, his, nobodys = seen(everything), seen(sessions, asha), seen(sessions, ravi), seen(sessions)
+    for table in RULES:
+        assert hers[table] and his[table], f"{table} is empty, so this proves nothing"
+        assert not hers[table] & his[table] and hers[table] | his[table] == whole[table], table
+        assert not nobodys[table], table
+
+
+@on_postgres
+def test_nobody_can_write_into_somebody_elses_rows(town):
+    asha, ravi, sessions, everything = town
+    before = seen(everything, None)
+    with sessions() as db:
+        act_for(db, asha)
+        for table in (Order, CartItem, User):
+            changed = db.execute(update(table).values({"total": 1} if table is Order else {"quantity": 9} if table is CartItem else {"budget": 9}))
+            assert 0 < changed.rowcount < len(before[table.__tablename__])
+        assert not db.execute(update(Order).where(Order.user_id == ravi).values(total=1)).rowcount
+        db.rollback()
+        act_for(db, asha)
+        with pytest.raises(DBAPIError, match="row-level security"):
+            db.add(Message(user_id=ravi, chat_id=chat_of(everything, ravi), role="user", text="yes", created_at=func.now()))
+            db.flush()
+    assert seen(everything) == before
+
+
+def chat_of(everything, user_id: int) -> str:
+    with everything() as db:
+        return db.scalar(select(Message.chat_id).where(Message.user_id == user_id))
+
+
+@on_postgres
+def test_a_key_shows_one_row_and_is_forgotten_with_the_transaction(town):
+    asha, _, sessions, everything = town
+    with everything() as db:
+        mine = db.scalar(select(ApiToken.token_hash).where(ApiToken.user_id == asha))
+    with sessions() as db:
+        hold(db, mine)
+        assert db.scalars(select(ApiToken.token_hash)).all() == [mine] and not db.scalars(select(Order)).all()
+        hold(db, token_hash("a guess"))
+        assert not db.scalars(select(ApiToken)).all()
+        act_for(db, asha)
+        assert db.scalars(select(Order)).all()
+        # The same connection serves the next person. Nothing of this one may be left on it.
+        same = db.scalar(text("SELECT pg_backend_pid()"))
+        db.rollback()
+        assert db.scalar(text("SELECT pg_backend_pid()")) == same and not db.scalars(select(Order)).all()
+
+
+@on_postgres
+def test_the_app_is_no_superuser_and_says_so_if_it_ever_is(town, caplog):
+    _, _, sessions, everything = town
+    with sessions() as db:
+        assert db.scalar(text("SELECT NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole FROM pg_roles WHERE rolname = current_user"))
+        with pytest.raises(DBAPIError):
+            db.execute(text("COPY (SELECT 1) TO PROGRAM 'true'"))
+    for engine, warned in ((sessions.kw["bind"], False), (everything.kw["bind"], True)):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING), engine.begin() as connection:
+            protect(connection)
+        assert ("ignores the row rules" in caplog.text) == warned

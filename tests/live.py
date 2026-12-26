@@ -12,13 +12,14 @@ from sqlalchemy.orm import sessionmaker
 from app.config import Settings
 from app.db import make_engine
 from app.main import create_app
-from tests.databases import database
+from tests.databases import as_the_app, database
 
 
 @contextmanager
 def running_server(model=None, settings=None):
+    """A client for the server, and sessions of the test's own that see every row."""
     with database() as database_url, socket.socket() as sock:
-        engine = make_engine(database_url)
+        engine, watching = make_engine(as_the_app(database_url)), make_engine(database_url)
         sessions = sessionmaker(engine)
         options = settings or Settings(mcp_allowed_hosts="127.0.0.1:*,twiggy.example.org")
         api = create_app(sessions, options, model=model)
@@ -36,9 +37,10 @@ def running_server(model=None, settings=None):
             assert server.started
             with httpx.Client(base_url=url, trust_env=False, timeout=10) as client:
                 assert client.get("/healthz").json() == {"status": "ok"}
-                yield client, sessions
+                yield client, sessionmaker(watching)
         finally:
             server.should_exit = True
             thread.join(timeout=10)
             engine.dispose()
+            watching.dispose()
             assert not thread.is_alive()

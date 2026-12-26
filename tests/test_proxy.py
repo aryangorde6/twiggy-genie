@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from app import auth
 from app.config import Settings
 from app.db import make_engine
-from tests.databases import database
+from tests.databases import as_the_app, database
 from app.main import create_app
 
 
@@ -41,7 +41,7 @@ def test_public_url_and_only_trusted_peer_can_forward(monkeypatch):
             await exercise(app, "192.0.2.15", "198.51.100.27")
 
     with database() as url:
-        engine = make_engine(url)
+        engine = make_engine(as_the_app(url))
         try:
             asyncio.run(run(sessionmaker(engine)))
         finally:

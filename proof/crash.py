@@ -61,7 +61,7 @@ class Evening:
         return {"order": None, "silences": silences, "told_later": False, "seconds": GIVE_UP_SECONDS}
 
 
-def run(running: Server, shoppers: int, kills: int) -> dict:
+def run(running: Server, shoppers: int, kills: int, orders_in: str | None = None) -> dict:
     chance = Random(1)
 
     def sit_down(number: int) -> tuple[Shopper, str]:
@@ -76,7 +76,7 @@ def run(running: Server, shoppers: int, kills: int) -> dict:
                 for shopper, key in bills]
         answers = list(people.map(lambda job: evening.order(*job), jobs))
 
-    book = ledger(running.env["DATABASE_URL"])
+    book = ledger(orders_in or running.env["DATABASE_URL"])
     orders = [orders_of(shopper, book) for shopper, _ in bills]
     return {
         "shoppers": shoppers, "kills": evening.killed,
@@ -97,10 +97,11 @@ def main() -> None:
     parser.add_argument("--shoppers", type=int, default=120)
     parser.add_argument("--kills", type=int, default=3)
     parser.add_argument("--database", help="an empty Postgres database; SQLite when left out")
+    parser.add_argument("--ledger", help="the same database for someone who sees every order, when the app's own role may not")
     parser.add_argument("--save", action="store_true", help="write the numbers that the site shows")
     options = parser.parse_args()
     with server(options.database) as running:
-        result = run(running, options.shoppers, options.kills)
+        result = run(running, options.shoppers, options.kills, options.ledger)
     print(json.dumps(result, indent=2))
     if options.save:
         save("crash", result)

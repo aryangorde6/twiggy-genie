@@ -9,6 +9,7 @@ from app import auth
 from app.agent import policy, store
 from app.agent.loop import Genie
 from app.api.accounts import Database, Id, Shopper, client_ip
+from app.rows import act_for
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -67,6 +68,7 @@ def chat(body: ChatRequest, request: Request, uid: Shopper):
 
 @router.get("/chat/{chat_id}")
 def read_chat(chat_id: Id, uid: Shopper, db: Database):
+    act_for(db, uid)
     try:
         return {"chat_id": chat_id, "messages": store.history(db, uid, chat_id)}
     except store.ChatError as exc:

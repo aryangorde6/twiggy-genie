@@ -17,6 +17,7 @@ from app import auth
 from app.api.accounts import Id, Shopper
 from app.connect import yes_page
 from app.models import Order
+from app.rows import act_for
 from app.services import orders as order_service
 from app.tools import Add, Cart, Menu, Placed, Preview, Refusal, Results, Search, call_tool
 from app.tools import Order as OrderDetails
@@ -95,6 +96,7 @@ def preview(request: Request, uid: Shopper):
 @router.get("/orders/preview/{confirmation_id}", response_model=Preview)
 def bill(confirmation_id: Id, request: Request, uid: Shopper):
     with request.app.state.sessions() as db:
+        act_for(db, uid)
         result = order_service.bill_behind(db, uid, confirmation_id)
     return JSONResponse(result, status_code=409) if "error" in result else result
 
@@ -107,6 +109,7 @@ def place(body: Confirmation, request: Request, uid: Shopper):
 @router.get("/orders")
 def orders(request: Request, uid: Shopper) -> dict[str, list[OrderDetails]]:
     with request.app.state.sessions() as db:
+        act_for(db, uid)
         latest = select(Order.id).where(Order.user_id == uid).order_by(Order.placed_at.desc()).limit(50)
         return {"orders": [order_service.track_order(db, uid, oid) for oid in db.scalars(latest).all()]}
 
@@ -135,6 +138,7 @@ def follow(order_id: str, request: Request, uid: Shopper):
 
     def look() -> tuple[dict, float | None]:
         with sessions() as db:
+            act_for(db, uid)
             return (order_service.track_order(db, uid, order_id),
                     order_service.seconds_to_next_stage(db, uid, order_id))
 

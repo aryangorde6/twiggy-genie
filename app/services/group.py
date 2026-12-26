@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.auth import token_hash
 from app.guardrails import allergen_conflicts, unknown_allergens, untrusted_description
 from app.models import Cart, Dish, GroupFriend, GroupItem, GroupOrder, Restaurant
+from app.rows import act_for, hold
 from app.services import common
 from app.services.cart import live_group, read_cart, units, view_cart
 from app.services.menu import dish_info
@@ -95,7 +96,10 @@ def remove(db: Session, host_id: int, friend_id: int) -> dict:
 # Friends
 
 def _find(db: Session, link: str, *, lock: bool = False) -> GroupOrder | None:
+    hold(db, link)
     group = db.get(GroupOrder, link)
+    if group:
+        act_for(db, group.host_id)  # A friend's dishes are part of the host's cart.
     if group and lock:
         # The host's row guards the cart, the bill and the group together.
         common.load_user(db, group.host_id, lock=True)

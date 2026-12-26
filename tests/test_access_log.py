@@ -8,7 +8,7 @@ import time
 
 import httpx
 
-from tests.databases import database
+from tests.databases import as_the_app, database
 
 
 def test_the_access_log_never_holds_a_link_a_bill_or_a_search(tmp_path):
@@ -19,7 +19,7 @@ def test_the_access_log_never_holds_a_link_a_bill_or_a_search(tmp_path):
         free.close()
         with open(tmp_path / "log", "w") as log:
             server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
-                                      env={**os.environ, "DATABASE_URL": url}, stdout=log, stderr=log)
+                                      env={**os.environ, "DATABASE_URL": as_the_app(url)}, stdout=log, stderr=log)
         try:
             with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=10) as http:
                 for _ in range(100):

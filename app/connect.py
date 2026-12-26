@@ -24,6 +24,7 @@ from starlette.requests import Request
 
 from app.auth import token_hash
 from app.models import ConnectedApp, Connection, ConnectionToken
+from app.rows import act_for, hold
 from app.services import common
 
 LIFETIMES = {"code": timedelta(minutes=2), "access": timedelta(hours=1), "refresh": timedelta(days=60)}
@@ -100,6 +101,18 @@ def _add_token(db: Session, connection: str, kind: str, now: datetime, **details
     return raw
 
 
+def _behind(db: Session, raw: str) -> tuple[ConnectionToken, Connection] | None:
+    """A code or token, and the moment somebody pressed Allow for it. From here the transaction works for them."""
+    hold(db, token_hash(raw))
+    token = db.get(ConnectionToken, token_hash(raw), populate_existing=True)
+    if token is None:
+        return None
+    hold(db, token.connection_id)
+    connection = db.get_one(Connection, token.connection_id)
+    act_for(db, connection.user_id)
+    return token, connection
+
+
 class Connections:
     """What the MCP library asks while an app connects, and what the Allow page and the profile need."""
 
@@ -164,6 +177,7 @@ class Connections:
         place, kind = returns_to(address)
         place = {"computer": "this computer", "app": f"the {place} app"}.get(kind, place)
         with self.sessions.begin() as db:
+            act_for(db, user_id)
             db.add(Connection(id=connection, user_id=user_id, app_id=app.client_id, created_at=now,
                               returns_to=place))
             db.flush()
@@ -177,9 +191,8 @@ class Connections:
 
     def _load(self, app_id: str, raw: str, kind: str) -> ConnectionToken | None:
         with self.sessions() as db:
-            return db.scalar(select(ConnectionToken).join(Connection).where(
-                ConnectionToken.token_hash == token_hash(raw), ConnectionToken.kind == kind,
-                Connection.app_id == app_id))
+            found = _behind(db, raw)
+            return found[0] if found and found[0].kind == kind and found[1].app_id == app_id else None
 
     async def load_authorization_code(self, client: App, authorization_code: str) -> AuthorizationCode | None:
         found = await asyncio.to_thread(self._load, client.client_id, authorization_code, "code")
@@ -202,11 +215,11 @@ class Connections:
         """A code or a refresh token buys fresh tokens once."""
         now, spent = common.now(), token_hash(raw)
         with self.sessions.begin() as db:
+            hold(db, spent)
             # Marking it first means that of two requests at the same moment only one is the first.
             first = db.execute(update(ConnectionToken).where(
                 ConnectionToken.token_hash == spent, ConnectionToken.used_at.is_(None)).values(used_at=now)).rowcount
-            token = db.get_one(ConnectionToken, spent)
-            connection = db.get_one(Connection, token.connection_id)
+            token, connection = _behind(db, raw)
             if token.expires_at > now and not connection.revoked:
                 if first or (kind == "refresh" and now - token.used_at <= LOST_ANSWER):
                     db.execute(delete(ConnectionToken).where(
@@ -226,6 +239,7 @@ class Connections:
             ConnectionToken.connection_id == Connection.id, ConnectionToken.kind == "refresh",
             ConnectionToken.used_at.is_(None), ConnectionToken.expires_at > common.now())
         with self.sessions() as db:
+            act_for(db, user_id)
             rows = db.execute(select(Connection, ConnectedApp).join(ConnectedApp).where(
                 Connection.user_id == user_id, Connection.revoked.is_(False), alive,
             ).order_by(Connection.created_at.desc())).all()
@@ -234,6 +248,7 @@ class Connections:
 
     def disconnect(self, user_id: int, connection_id: str) -> bool:
         with self.sessions.begin() as db:
+            act_for(db, user_id)
             return db.execute(update(Connection).where(
                 Connection.id == connection_id, Connection.user_id == user_id,
             ).values(revoked=True)).rowcount == 1
@@ -241,6 +256,8 @@ class Connections:
 
 def token_owner(db: Session, token: str) -> int | None:
     """Whose food this token may order. Only /mcp asks, so an app's token opens nothing else."""
-    return db.scalar(select(Connection.user_id).join(ConnectionToken).where(
-        ConnectionToken.token_hash == token_hash(token), ConnectionToken.kind == "access",
-        ConnectionToken.expires_at > common.now(), Connection.revoked.is_(False)))
+    if not (found := _behind(db, token)):
+        return None
+    access, connection = found
+    alive = access.kind == "access" and access.expires_at > common.now() and not connection.revoked
+    return connection.user_id if alive else None

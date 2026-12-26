@@ -10,6 +10,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator, model_validator
 from sqlalchemy.orm import sessionmaker
 
+from app.rows import act_for
 from app.services import cart, menu, orders, search
 from app.services.common import error
 
@@ -375,6 +376,7 @@ def call_tool(sessions: sessionmaker, user_id: int, name: str, arguments: dict, 
         return error("INVALID_INPUT", f"{field}: expected {expected}.")
     try:
         with sessions.begin() as db:
+            act_for(db, user_id)
             db.info.update(exclusions=exclusions, yes_page=yes_page)
             data = spec.service(db, user_id, **inputs.model_dump())
             model = Refusal if "error" in data else spec.output

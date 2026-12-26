@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import Base, engine
 from app.models import Dish, Restaurant
+from app.rows import protect
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -36,6 +37,8 @@ def initialize(database: Engine) -> None:
         else:
             connection.execute(select(func.pg_advisory_xact_lock(81523001)))
         Base.metadata.create_all(connection)
+        if connection.dialect.name == "postgresql":
+            protect(connection)
         with Session(connection) as session, session.begin():
             seed(session)
 

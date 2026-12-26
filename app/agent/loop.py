@@ -15,6 +15,7 @@ from app.agent.shortcuts import Shortcuts, base
 from app.config import Settings
 from app.guardrails import normalize_allergens
 from app.models import Dish, Restaurant
+from app.rows import act_for
 from app.services import common
 from app.services.phrases import parse
 from app.services.search import dishes_by_id, names_food
@@ -147,6 +148,7 @@ class Genie(Shortcuts):
         """Bring dishes from earlier in the chat back, checked again."""
         if earlier := ids - self.known.keys():
             with self.sessions() as db:
+                act_for(db, self.turn.user_id)
                 db.info["exclusions"] = frozenset(self.left_out)
                 self.known |= {dish["id"]: dish for dish in dishes_by_id(db, self.turn.user_id, earlier)}
 

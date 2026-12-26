@@ -145,11 +145,12 @@ def main() -> None:
     parser.add_argument("--shoppers", type=int, default=len(DISHES))
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--database", help="an empty Postgres database; SQLite when left out")
+    parser.add_argument("--ledger", help="the same database for someone who sees every order, when the app's own role may not")
     parser.add_argument("--save", action="store_true", help="write the numbers that the site shows")
     options = parser.parse_args()
     started = perf_counter()
     with server(options.database) as running:
-        result = evening(running.port, running.env["DATABASE_URL"], options.shoppers, options.seed)
+        result = evening(running.port, options.ledger or running.env["DATABASE_URL"], options.shoppers, options.seed)
     for mistake in result.pop("mistakes"):
         print("MISTAKE", mistake)
     print(json.dumps(result, indent=2))

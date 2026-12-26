@@ -19,6 +19,7 @@ from app.connect import origin
 from app.geo import CITY_CENTRES, canonical_city
 from app.guardrails import normalize_allergens
 from app.models import User
+from app.rows import act_for, new_user_id
 from app.services.cart import get_my_profile
 from app.services.common import load_user
 
@@ -165,6 +166,7 @@ def cookie_user(request: Request, db: Database) -> int:
     uid = auth.token_owner(db, request.cookies.get(auth.COOKIE_NAME), ("web",))
     if uid is None:
         raise HTTPException(401, "Sign in required.")
+    act_for(db, uid)
     if request.method != "GET":
         check_origin(request, required=True)
     return _paced(request, uid)
@@ -218,7 +220,7 @@ def _address(user: User, city: str, address: str | None) -> None:
 
 @router.post("/eval/token", dependencies=[limit("eval", 60)])
 def eval_token(body: EvalProfile, db: Database, response: Response):
-    user = User(is_eval=True, diet=body.diet, allergens=body.allergens, budget=body.budget)
+    user = User(id=new_user_id(db), is_eval=True, diet=body.diet, allergens=body.allergens, budget=body.budget)
     _address(user, body.city, None)
     db.add(user)
     db.flush()
@@ -229,8 +231,9 @@ def eval_token(body: EvalProfile, db: Database, response: Response):
 @router.post("/signup", dependencies=[limit("signup", 10)])
 def signup(body: Signup, request: Request, response: Response, db: Database):
     check_origin(request, required=False)
+    password_hash = auth.hash_password(body.password.get_secret_value())
     user = User(
-        email=body.email, password_hash=auth.hash_password(body.password.get_secret_value()),
+        id=new_user_id(db), email=body.email, password_hash=password_hash,
         name=body.name, diet=body.diet, allergens=body.allergens, budget=body.budget,
     )
     _address(user, body.city, body.address_text)
@@ -248,6 +251,7 @@ def login(body: Login, request: Request, response: Response, db: Database):
     uid = auth.login(request.app.state.sessions, body.email, body.password.get_secret_value())
     if uid is None:
         raise HTTPException(401, "Invalid email or password.")
+    act_for(db, uid)
     if second_step.is_on(db, uid):
         state = request.app.state
         secret = state.settings.secret_key.get_secret_value()

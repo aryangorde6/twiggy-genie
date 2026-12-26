@@ -21,7 +21,8 @@ services:
     restart: unless-stopped
     env_file: genie.env
     environment:
-      DATABASE_URL: postgresql://genie:${DB_PASSWORD:?}@db/genie
+      DATABASE_URL: postgresql://genie_app:${APP_DB_PASSWORD:?}@db/genie
+      SECRET_KEY: ${SECRET_KEY:?}
       PUBLIC_URL: https://${SITE:?}
       # Only Caddy's word is taken for a visitor's address.
       TRUSTED_PROXY_CIDRS: 172.30.0.200/32

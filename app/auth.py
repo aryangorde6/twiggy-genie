@@ -12,6 +12,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import ApiToken, RateWindow, User
+from app.rows import hold
 
 Kind = Literal["web", "mcp", "eval"]
 LIFETIMES = {"web": timedelta(days=7), "mcp": timedelta(days=60), "eval": timedelta(hours=24)}
@@ -49,6 +50,7 @@ def verify_password(password: str, stored: str | None) -> bool:
 def login(sessions: sessionmaker, email: str, password: str) -> int | None:
     """The user's id. The slow check comes after the lookup, when no database connection is held."""
     with sessions() as db:
+        hold(db, email)
         user = db.scalar(select(User).where(User.email == email, User.is_eval.is_(False)))
     if not verify_password(password, user.password_hash if user else None):
         return None
@@ -72,6 +74,7 @@ def issue_token(db: Session, user_id: int, kind: Kind) -> str:
 def valid_token(db: Session, token: str | None, kinds: tuple[Kind, ...]) -> ApiToken | None:
     if not token:
         return None
+    hold(db, token_hash(token))
     return db.scalar(select(ApiToken).where(
         ApiToken.token_hash == token_hash(token),
         ApiToken.kind.in_(kinds),
