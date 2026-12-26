@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import replace
 from time import monotonic, perf_counter
 
@@ -10,7 +11,7 @@ from sqlalchemy import select
 
 from app.agent import basic, policy, preferences, prompts, store
 from app.agent.llm import APP_STEP, Model, ModelUnavailable, Reply
-from app.agent.shortcuts import Shortcuts
+from app.agent.shortcuts import Shortcuts, base
 from app.config import Settings
 from app.guardrails import normalize_allergens
 from app.models import Dish, Restaurant
@@ -55,6 +56,22 @@ def _tool_in_text(reply: Reply, attempt: int) -> Reply:
     return replace(reply, text="", tool=name, arguments=arguments if name else {}, call_id=f"{APP_STEP}-{attempt}")
 
 
+# A line that starts like "1. Rava Upma", "2) Idli Sambar" or "- Jeera Rice". "2 × Jeera Rice" is a cart.
+_LISTED = re.compile(r"^[ \t*]*(?:\d{1,2}[.)]|[-•])[ \t*]+(?!\d+ ?[×x] )(\S.*)$", re.M)
+
+
+def _dish_on(line: str, dishes: Iterable[dict]) -> dict | None:
+    """The dish a typed line is about. Many share a name, so its price, its size and its place decide."""
+    said = line.casefold()
+
+    def fits(dish: dict) -> tuple:
+        name, _, size = dish["name"].casefold().partition(" (")
+        return (len(name), bool(re.search(rf"(?<!\d){dish['price']}(?!\d)", said)),
+                f"({size}" in said if size else "(" not in said, (dish["restaurant_name"] or "").casefold() in said)
+
+    return max((dish for dish in dishes if base(dish["name"]) in said), default=None, key=fits)
+
+
 class Genie(Shortcuts):
     """One instance per turn. No mutable conversation state shared between requests."""
 
@@ -93,10 +110,7 @@ class Genie(Shortcuts):
         """The model chooses which dishes. Their order, names, prices and minutes come from here."""
         ids = args.get("dish_ids")
         wanted = dict.fromkeys(str(key) for key in ids) if isinstance(ids, list) else {}
-        if earlier := (wanted.keys() - self.known.keys()) & self._mentioned():
-            with self.sessions() as db:
-                db.info["exclusions"] = frozenset(self.left_out)
-                self.known |= {dish["id"]: dish for dish in dishes_by_id(db, self.turn.user_id, earlier)}
+        self._recall(wanted.keys() & self._mentioned())
         dishes = [self.known[key] for key in wanted if key in self.known][:3]
         if not dishes:
             return False
@@ -128,6 +142,27 @@ class Genie(Shortcuts):
             found |= {dish["id"] for dish in details.get("options", [])}
             found |= {dish["id"] for venue in details.get("matches", []) for dish in venue["dishes"]}
         return found
+
+    def _recall(self, ids: set[str]) -> None:
+        """Bring dishes from earlier in the chat back, checked again."""
+        if earlier := ids - self.known.keys():
+            with self.sessions() as db:
+                db.info["exclusions"] = frozenset(self.left_out)
+                self.known |= {dish["id"]: dish for dish in dishes_by_id(db, self.turn.user_id, earlier)}
+
+    def _typed_list(self, reply: Reply) -> Reply:
+        """A model sometimes types the numbered list itself. Read it as the show_dishes call it should have been.
+
+        As plain text nobody remembered it, and "the second one" took a dish from the list before.
+        """
+        lines = [] if reply.tool or self.changed else _LISTED.findall(reply.text)
+        if lines:
+            self._recall(self._mentioned())
+        found = [dish["id"] for line in lines if (dish := _dish_on(line, self.known.values()))]
+        if not found:
+            return reply
+        return replace(reply, text="", tool="show_dishes", arguments={
+            "dish_ids": found, "message": " ".join(_LISTED.sub("", reply.text).split())}, call_id=f"{APP_STEP}-{self.attempts}")
 
     def _portions(self) -> int:
         """How many they asked for, also while Genie still had nothing to show for "biryani for two"."""
@@ -531,7 +566,7 @@ class Genie(Shortcuts):
                 reply = self.model.generate(system, messages, prompts.declarations(), self._reserve)
                 self.input_tokens += reply.input_tokens
                 self.output_tokens += reply.output_tokens
-            reply = _tool_in_text(reply, self.attempts)
+            reply = self._typed_list(_tool_in_text(reply, self.attempts))
             if not reply.tool:
                 if self.changed:
                     lead = policy.beside_the_bill(reply.text)

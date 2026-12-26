@@ -2,6 +2,8 @@
 
 from unittest.mock import Mock
 
+import pytest
+
 from app.agent import basic, prompts
 from app.agent.llm import ModelUnavailable, Reply, ScriptedModel
 from app.agent.policy import clean
@@ -118,3 +120,69 @@ def test_a_dish_above_the_limit_is_left_out_when_another_fits(sessions):
     _, events = run(sessions, shows("D0001", "D0004"), "something under 300")
     assert [dish["price"] for dish in data(events, "dishes")[0]["dishes"]] == [286]
     assert "cost more" not in data(events, "text")[-1]["text"]
+
+
+# The model writes a list itself, or talks about one that nobody can see
+
+
+def picked(sessions, *replies, asks="make it less spicy", then="the second one"):
+    """A chat with an older list, then these replies, then a pick. Returns the events and what went into the cart."""
+    cid, _ = run(sessions, Picky(), "dinner")
+    _, events = run(sessions, ScriptedModel(replies), asks, cid)
+    _, last = run(sessions, ScriptedModel([]), then, cid)
+    bill = data(last, "preview")
+    return events, [(item["name"], item["quantity"]) for item in bill[0]["cart"]["items"]] if bill else None
+
+
+MENU = Reply(tool="get_menu", arguments={"restaurant_id": "R001"})
+
+
+def test_a_list_the_model_typed_itself_is_the_list_people_pick_from(sessions):
+    """It copied the look of our own list into its text, and "the second one" came from the older list."""
+    typed = Reply(text="These are milder. The first is the best fit.\n1. Rava Upma (Regular), ₹228, Chaat Hub 1, 48 min.\n"
+                       "2. Idli Sambar (Regular), ₹286, Chaat Hub 1, 42 min.")
+    events, cart = picked(sessions, MENU, typed)
+    assert [dish["name"] for dish in data(events, "dishes")[0]["dishes"]] == ["Rava Upma (Regular)", "Idli Sambar (Regular)"]
+    text = data(events, "text")[-1]["text"]
+    assert text.startswith("These are milder. The first is the best fit.\n1. Rava Upma (Regular), ₹228, Chaat Hub 1")
+    assert text.count("Rava Upma") == 1 and cart == [("Idli Sambar (Regular)", 1)]
+
+
+@pytest.mark.parametrize("line", ["1) Rava Upma (Regular) – ₹228", "**1. Rava Upma (Regular)**, mild and light", "- Rava Upma (Regular), ₹228"])
+def test_typed_lists_come_in_many_shapes(sessions, line):
+    events, _ = picked(sessions, MENU, Reply(text=f"Try this.\n{line}\nShall I add it?"))
+    assert [dish["name"] for dish in data(events, "dishes")[0]["dishes"]] == ["Rava Upma (Regular)"]
+
+
+def test_a_dish_the_model_made_up_is_not_on_the_list(sessions):
+    events, cart = picked(sessions, MENU, Reply(text="Here you go.\n1. Truffle Dosa, ₹90\n2. Rava Upma (Regular), ₹228"), then="the first one")
+    assert "Truffle" not in data(events, "text")[-1]["text"] and cart == [("Rava Upma (Regular)", 1)]
+
+
+def test_numbered_lines_that_are_not_dishes_stay_text(sessions):
+    steps = "1. Open your profile.\n2. Change the address."
+    _, events = run(sessions, ScriptedModel([Reply(text=steps)]), "how do i change my address")
+    assert data(events, "text")[-1]["text"] == steps and not data(events, "dishes")
+
+
+@pytest.mark.parametrize("claim", [
+    "The simplest mild dinner is first, with two other spice-level-0 choices. All fit your budget.",
+    "I’ve picked milder options; the first is light, quick and within your ₹500 budget.",
+    "The first one is the best fit for a light dinner.", "I found three milder dishes for you.",
+])
+def test_talking_about_a_list_that_is_not_there_gets_the_list(sessions, claim):
+    """Two of 18 real answers to "make it milder" were like this, and "the second one" then took an old dish."""
+    shows = Reply(tool="show_dishes", arguments={"dish_ids": ["D0004", "D0010"], "message": "Both are mild."})
+    events, cart = picked(sessions, MENU, Reply(text=claim), shows)
+    names = [dish["name"] for dish in data(events, "dishes")[0]["dishes"]]
+    assert len(names) == 2 and cart == [(names[1], 1)] and claim not in data(events, "text")[-1]["text"]
+
+
+@pytest.mark.parametrize("fine", [
+    "Which one would you like first, the starter or the curry?", "I couldn't find a dessert under ₹200. I can look above that.",
+    "Twiggy takes no payment.", "First come first served does not apply here.",
+])
+def test_a_plain_answer_is_not_mistaken_for_a_missing_list(fine):
+    from app.agent.policy import shows_nothing
+
+    assert not shows_nothing(fine, ["Rava Upma"])

@@ -250,7 +250,11 @@ def may_cancel_sentence(order: dict, hindi: bool) -> str:
     return "Ab yeh cancel nahi ho sakta." if hindi else "It can't be cancelled any more."
 
 
-_SHOWS = re.compile(r"\b(?:here (?:are|is|s)|these are|this is|these (?:dishes|options|picks)|pick one|i found (?:these|this))\b")
+_SHOWS = re.compile(
+    r"\b(?:here (?:are|is|s)|these are|this is|these (?:dishes|options|picks)|pick one|i found (?:these|this)|"
+    # "The mildest is first, with two other choices", "I've picked milder options; the first is light"
+    r"(?:is|are|comes) first|the first (?:(?:one|dish|option|pick) )?(?:is|s|has|fits|comes|looks)|"
+    r"(?:picked|chose|chosen|found|listed) (?:\w+ ){0,3}(?:options|choices|dishes|picks|ones))\b")
 
 
 def shows_nothing(text: str, dishes: Iterable[str]) -> bool:
