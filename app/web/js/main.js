@@ -49,6 +49,8 @@ function signedIn(profile) {
   byId("welcome").hidden = true;
   byId("cart").hidden = false;
   showLinks(true);
+  // "#account" led to the log-in form. It is no place for somebody who is signed in, and the page would stay empty.
+  if (!location.hash.startsWith("#/")) history.replaceState(null, "", "/");
   route();
   return Promise.all([loadCart(), openChat()]).catch(report);
 }
