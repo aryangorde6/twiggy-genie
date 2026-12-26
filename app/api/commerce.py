@@ -1,4 +1,4 @@
-"""The commerce API. Every route runs the same tool as /mcp, so the two can never disagree.
+"""The commerce API. Every route that changes something runs the same tool as /mcp, so the two can't disagree.
 
 Sign in with the web cookie, or send the bearer token used for /mcp.
 """

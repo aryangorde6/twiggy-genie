@@ -1,4 +1,6 @@
+import traceback
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, object_session
@@ -32,6 +34,13 @@ MESSAGES = {
 
 def error(code: str, message: str | None = None, **details: str) -> dict:
     return {"error": {"code": code, "message": message or MESSAGES[code], **details}}
+
+
+def place_of(exc: Exception) -> str:
+    """The line of ours that failed, for the log. It says nothing about the shopper."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    last = ([frame for frame in frames if "/app/" in frame.filename] or frames)[-1]
+    return f"{Path(last.filename).name}:{last.lineno}"
 
 
 def now() -> datetime:

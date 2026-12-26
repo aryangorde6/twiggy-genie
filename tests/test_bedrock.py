@@ -110,6 +110,31 @@ def test_lost_connections_count_as_unavailable(model, failure):
         model.generate("test", USER, [], Mock())
 
 
+def test_after_a_model_that_hangs_the_next_people_do_not_wait_for_it(model, monkeypatch):
+    """Each hanging region costs 15 seconds. Only the first person pays that, not everybody during an outage."""
+    now = [1000.0]
+    monkeypatch.setattr("app.agent.llm.time.monotonic", lambda: now[0])
+    model.clients = [Mock()]
+    ask, charge = model.clients[0].converse, Mock()
+    ask.side_effect = ReadTimeoutError(endpoint_url="x")
+    for _ in range(3):
+        with pytest.raises(ModelUnavailable):
+            model.generate("test", USER, [], charge)
+    assert ask.call_count == charge.call_count == 2
+    now[0] += 31
+    ask.side_effect = [answer({"text": "Dosa."})]
+    assert model.generate("test", USER, [], charge).text == "Dosa."
+
+
+def test_a_model_that_answers_no_is_asked_again_at_once(model):
+    model.clients = [Mock()]
+    busy = ClientError({"Error": {"Code": "ThrottlingException"}, "ResponseMetadata": {"HTTPStatusCode": 429}}, "Converse")
+    model.clients[0].converse.side_effect = [busy, busy, answer({"text": "Dosa."})]
+    with pytest.raises(ModelUnavailable):
+        model.generate("test", USER, [], Mock())
+    assert model.generate("test", USER, [], Mock()).text == "Dosa."
+
+
 def test_an_empty_reply_is_retried_once_and_both_are_counted(model):
     model.clients = [Mock()]
     model.clients[0].converse.side_effect = [

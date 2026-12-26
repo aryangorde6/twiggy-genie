@@ -314,6 +314,16 @@ def test_the_link_dies_after_twelve_hours_and_a_new_look_at_it_shows_nothing(db,
     assert group.reopen(db, host)["group"]["open"] and ravi.look()["status"] == "open"
 
 
+def test_the_link_still_shows_an_order_that_was_placed_at_the_last_minute(db, host, clock):
+    link = start(db, host)
+    ravi = Friend(db, link, "Ravi")
+    ravi.choose(CHICKEN)
+    clock(hours=11, minutes=55)
+    place_order(db, host, preview_order(db, host)["confirmation_id"])
+    clock(hours=12, minutes=20)
+    assert ravi.look()["order"]["status"] in ("PREPARING", "OUT_FOR_DELIVERY")
+
+
 def test_the_host_is_in_charge_of_the_list(db, host, make_user):
     link = start(db, host)
     ravi = Friend(db, link, "Ravi")
@@ -345,7 +355,8 @@ def test_a_group_needs_a_restaurant_and_there_is_one_at_a_time(db, host):
     # The restaurant stays while friends are choosing, even with nothing of the host's own.
     Friend(db, link, "Ravi").choose(CHICKEN)
     assert lines(update_cart_item(db, host, DOSA, 0)["items"]) == [("Ravi", "Chettinad Chicken", 1)]
-    assert code(add_to_cart(db, host, ELSEWHERE)) == "DIFFERENT_RESTAURANT"
+    refused = add_to_cart(db, host, ELSEWHERE)
+    assert code(refused) == "DIFFERENT_RESTAURANT" and "group order" in refused["error"]["message"]
     bill = preview_order(db, host)
     assert lines(place_order(db, host, bill["confirmation_id"])["items"]) == [("Ravi", "Chettinad Chicken", 1)]
     with pytest.raises(IntegrityError), db.begin_nested():

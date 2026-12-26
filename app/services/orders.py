@@ -265,6 +265,7 @@ def place_order(db: Session, user_id: int, confirmation_id: str | None = None) -
         ))
     if group := live_group(db, user.id):
         group.status, group.order_id = "ordered", order.id
+        group.expires_at = max(group.expires_at, at + timedelta(hours=12))  # Friends follow the order on the same link.
     db.add(OrderEvent(user_id=user.id, order_id=order.id, status="PLACED", at=at))
     empty_cart(db, snapshot.cart)
     return _order_details(db, order, at)

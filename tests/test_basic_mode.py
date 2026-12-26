@@ -1,7 +1,10 @@
 """Ordering must survive a missing model and a used-up daily limit."""
 
+from datetime import UTC, datetime
+
 import pytest
 
+from app.agent import store
 from app.agent.llm import ModelUnavailable, Reply, ScriptedModel
 from app.agent.store import DailyLimit, reserve_call
 from app.config import Settings
@@ -90,6 +93,18 @@ def test_one_person_cannot_use_up_the_shared_limit(sessions):
     assert not shared.value.personal
     with sessions() as db:
         assert {row.scope for row in db.query(DailyCalls)} == {"all", "user:1", "user:2"}
+
+
+def test_the_daily_limit_starts_again_at_midnight_in_india(sessions, monkeypatch):
+    def at(hour, minute):
+        monkeypatch.setattr(store.common, "now", lambda: datetime(2026, 12, 26, hour, minute, tzinfo=UTC))
+
+    at(18, 29)  # 11:59 PM in India
+    reserve_call(sessions, 1)
+    with pytest.raises(DailyLimit):
+        reserve_call(sessions, 1)
+    at(18, 31)
+    reserve_call(sessions, 1)
 
 
 def test_a_turn_that_runs_too_long_stops_calling_the_model(sessions, monkeypatch):

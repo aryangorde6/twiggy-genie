@@ -84,7 +84,7 @@ def test_internal_failure_is_traceable_without_private_data(caplog):
     result = call_tool(Broken(), 1, "search_restaurants", {"query": "private query"})
     assert result["error"]["code"] == "INTERNAL_ERROR"
     assert "RuntimeError" in caplog.text and "search_restaurants" in caplog.text
-    assert re.search(r"request_id=[0-9a-f]{32}", caplog.text)
+    assert re.search(r"request_id=[0-9a-f]{32}", caplog.text) and re.search(r"at=tools\.py:\d+ ", caplog.text)
     assert "private" not in caplog.text and "RuntimeError" not in str(result)
 
 

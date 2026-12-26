@@ -193,7 +193,8 @@ def _change_item(db: Session, user_id: int, dish_id: str, quantity: int, *, add:
         if issue := common.serviceability(user, restaurant, at):
             return common.error(issue)
         if cart and cart.restaurant_id not in (None, restaurant.id):
-            return common.error("DIFFERENT_RESTAURANT")
+            return common.error("DIFFERENT_RESTAURANT", "Your group order at another restaurant is still open. Clear your "
+                                "cart to call it off, then switch." if live_group(db, user_id) else None)
         if item and add:
             quantity += item.quantity
         if quantity > 20:

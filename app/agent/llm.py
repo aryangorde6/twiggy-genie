@@ -51,9 +51,11 @@ class Provider:
     """What every provider shares: a few attempts, each one counted against the daily limits."""
 
     attempts, pause = 2, 0.5
+    REST_SECONDS = 30
 
     def __init__(self, settings: Settings):
         self.settings = settings
+        self.resting_until = 0.0
 
     def request(self, system: str, messages: list[dict], tools: list[dict]) -> Callable[[int], object]:
         """Prepare the call. It is told which attempt this is, counting from 0."""
@@ -65,8 +67,11 @@ class Provider:
 
     def generate(self, system, messages, tools, reserve) -> Reply:
         """One reply. Only a transient failure or an unusable answer gets another attempt."""
+        if time.monotonic() < self.resting_until:
+            raise ModelUnavailable("The model did not answer a moment ago.")
         call = self.request(system, messages, tools)
         used = {"input_tokens": 0, "output_tokens": 0}
+        heard = False
         for attempt in range(self.attempts):
             reserve()
             try:
@@ -75,9 +80,13 @@ class Provider:
                 # Timeouts, lost connections and sign-in problems each have their own type, and it
                 # depends on the HTTP library underneath. Only an API refusal carries a status.
                 status = _status(exc)
+                heard = heard or status is not None
                 logging.getLogger(__name__).warning(
                     "Model call failed type=%s status=%s", type(exc).__name__, status)
                 if attempt + 1 == self.attempts or (status is not None and status < 500 and status not in _WORTH_RETRYING):
+                    if not heard:
+                        # Every attempt hung, up to 45 seconds in all. The next people get basic mode at once.
+                        self.resting_until = time.monotonic() + self.REST_SECONDS
                     raise ModelUnavailable("Model service unavailable.") from None
                 time.sleep(self.pause)
                 continue

@@ -30,6 +30,8 @@ bash next/deploy/app-role.sh
 docker compose up -d --wait --wait-timeout 180
 docker compose exec -T web caddy reload --config /etc/caddy/Caddyfile
 docker image prune -af --filter until=48h > /dev/null
+# Docker restarts a program that stops, not one that hangs. This does, within five minutes.
+echo '*/5 * * * * root docker ps -q --filter health=unhealthy | xargs -r docker restart' > /etc/cron.d/genie
 docker compose ps --format 'table {{.Service}}\t{{.Status}}'
 STEPS
 

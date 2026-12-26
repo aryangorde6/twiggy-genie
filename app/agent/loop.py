@@ -660,7 +660,7 @@ class Genie(Shortcuts):
             yield event("guardrail", code="TOOL_LIMIT", message=self.text)
         except Exception as exc:
             logging.getLogger(__name__).error(
-                "Chat failure type=%s request_id=%s", type(exc).__name__, self.turn.turn_id,
+                "Chat failure type=%s at=%s request_id=%s", type(exc).__name__, common.place_of(exc), self.turn.turn_id,
             )
             self.text = self.notice + (
                 "I couldn't complete this request. Please check your cart and orders.")

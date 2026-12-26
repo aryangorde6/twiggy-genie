@@ -114,8 +114,7 @@ def _friend(db: Session, group: GroupOrder, secret: str | None) -> GroupFriend |
 
 def _closed(group: GroupOrder) -> dict:
     why = {
-        "billed": f"{group.host_name} is looking at the bill, so nothing can change now. "
-                  f"Ask {group.host_name} to open the list again.",
+        "billed": f"{group.host_name} has closed the list to look at the bill. Ask {group.host_name} to open it again.",
         "ordered": f"{group.host_name} has already ordered.",
         "ended": f"{group.host_name} has called this order off.",
     }

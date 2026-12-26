@@ -71,7 +71,7 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
         return JSONResponse({"detail": details}, status_code=422)
 
     @app.get("/healthz")
-    def health():
+    async def health():
         return {"status": "ok"}
 
     if WEB.is_dir():
