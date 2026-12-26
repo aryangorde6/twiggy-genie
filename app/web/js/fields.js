@@ -41,6 +41,11 @@ export function readProfile(form) {
   };
 }
 
+export const copyable = (label, value) => {
+  const copy = h("button", { type: "button", onclick: async () => { await navigator.clipboard.writeText(value); copy.textContent = "Copied"; } }, "Copy");
+  return h("div", { class: "copyable" }, h("label", {}, label, h("input", { readonly: true, value })), copy);
+};
+
 const pill = (type, name, value, label, checked) => h("label", {}, h("input", { type, name, value, checked }), label);
 // "Everything" first, because it is the only choice that hides nothing from someone who never looks here.
 export const dietPills = (chosen) => Object.entries({ nonveg: "", ...DIETS })

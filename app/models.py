@@ -71,6 +71,17 @@ class ApiToken(Base):
     revoked: Mapped[bool] = mapped_column(default=False)
 
 
+class SecondStep(Base):
+    """Six digits from the person's authenticator app, asked for after the password once this is active."""
+
+    __tablename__ = "second_steps"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    salt: Mapped[str]
+    active: Mapped[bool] = mapped_column(default=False)
+    last_turn: Mapped[int] = mapped_column(default=0)  # The half minute of the last code used. No code works twice.
+
+
 class ConnectedApp(Base):
     """An assistant's app that registered itself. Anyone can register one, so it proves nothing by itself."""
 

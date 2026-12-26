@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from pydantic import (
     AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator,
@@ -13,7 +14,7 @@ from pydantic import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth
+from app import auth, second_step
 from app.connect import origin
 from app.geo import CITY_CENTRES, canonical_city
 from app.guardrails import normalize_allergens
@@ -31,6 +32,7 @@ Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, 
 # An id in an address. Postgres can't even look for one that holds a null character.
 Id = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
 BUSY = "Too many requests. Try again in a minute."
+Code = Annotated[str, Field(pattern=r"^[0-9]{3} ?[0-9]{3}$"), AfterValidator(lambda code: code.replace(" ", ""))]
 
 
 class Payload(BaseModel):
@@ -70,14 +72,18 @@ class EvalProfile(Payload):
         return int(whole[1]) if whole else value
 
 
-class Login(Payload):
+class Credentials(Payload):
     email: Annotated[str, StringConstraints(
         strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
     )]
     password: SecretStr = Field(min_length=1, max_length=256)
 
 
-class Signup(Login):
+class Login(Credentials):
+    code: Code | None = None
+
+
+class Signup(Credentials):
     password: SecretStr = Field(min_length=8, max_length=256)
     name: str | None = Field(default=None, max_length=100)
     address_text: Address | None = None
@@ -198,7 +204,7 @@ def set_secret(request: Request, response: Response, name: str, value: str, live
                         httponly=True, secure=not local_http, samesite="lax")
 
 
-def _sign_in(db: Session, user: User, request: Request, response: Response) -> dict:
+def sign_in(db: Session, user: User, request: Request, response: Response) -> dict:
     set_secret(request, response, auth.COOKIE_NAME, auth.issue_token(db, user.id, "web"), auth.LIFETIMES["web"])
     response.headers["Cache-Control"] = "no-store"
     return get_my_profile(db, user.id)
@@ -233,7 +239,7 @@ def signup(body: Signup, request: Request, response: Response, db: Database):
         db.flush()
     except IntegrityError:
         raise HTTPException(409, "Unable to create this account.") from None
-    return _sign_in(db, user, request, response)
+    return sign_in(db, user, request, response)
 
 
 @router.post("/login", dependencies=[limit("login", 10)])
@@ -242,7 +248,12 @@ def login(body: Login, request: Request, response: Response, db: Database):
     uid = auth.login(request.app.state.sessions, body.email, body.password.get_secret_value())
     if uid is None:
         raise HTTPException(401, "Invalid email or password.")
-    return _sign_in(db, db.get_one(User, uid), request, response)
+    if second_step.is_on(db, uid):
+        state = request.app.state
+        secret = state.settings.secret_key.get_secret_value()
+        if problem := second_step.problem_with(state.sessions, db, uid, secret, body.code):
+            return JSONResponse({"error": {"code": problem, "message": second_step.MESSAGES[problem]}}, 401)
+    return sign_in(db, db.get_one(User, uid), request, response)
 
 
 @router.post("/logout")

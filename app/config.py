@@ -10,6 +10,7 @@ class Settings(BaseModel):
 
     public_url: str | None = None
     trusted_proxy_cidrs: str = ""
+    secret_key: SecretStr | None = Field(default=None, min_length=32)
     bedrock_model: str | None = None
     bedrock_regions: str = "ap-south-1"
     gemini_model: str | None = None

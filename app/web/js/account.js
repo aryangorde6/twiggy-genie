@@ -3,6 +3,7 @@
 import { api } from "./api.js";
 import { h } from "./dom.js";
 import { onSubmit, profileFields, readProfile } from "./fields.js";
+import { codeField } from "./second.js";
 
 export const signUp = (account) => api("/signup", { method: "POST", body: account });
 
@@ -11,13 +12,26 @@ const hint = (text) => h("span", { class: "optional" }, text);
 const email = () => h("label", {}, "Email ", h("input", { name: "email", type: "email", autocomplete: "username", maxlength: 254, required: true }));
 
 function loginForm(onSignedIn) {
+  const second = h("div", {});
   const form = h("form", {}, email(),
     h("label", {}, "Password ", h("input", { name: "password", type: "password", autocomplete: "current-password", maxlength: 256, required: true })),
-    problem(), h("button", { class: "primary" }, "Log in"));
+    second, problem(), h("button", { class: "primary" }, "Log in"));
   onSubmit(form, async (data) => {
     const body = { email: data.get("email"), password: data.get("password") };
-    onSignedIn(await api("/login", { method: "POST", body }));
+    if (data.has("code")) body.code = data.get("code");
+    let profile;
+    try {
+      profile = await api("/login", { method: "POST", body });
+    } catch (error) {
+      if (error.code !== "CODE_NEEDED") throw error;
+      // The password was right, and this account has a second step.
+      second.replaceChildren(codeField("The 6 digits your authenticator app shows"));
+      second.querySelector("input").focus();
+      return;
+    }
+    second.replaceChildren();
     form.reset();
+    onSignedIn(profile);
   });
   return form;
 }

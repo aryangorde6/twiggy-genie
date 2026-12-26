@@ -1,12 +1,8 @@
 import { api } from "./api.js";
 import { h } from "./dom.js";
-import { onSubmit, profileFields, readProfile } from "./fields.js";
+import { copyable, onSubmit, profileFields, readProfile } from "./fields.js";
+import { secondStep } from "./second.js";
 import { state, update } from "./state.js";
-
-const copyable = (label, value) => {
-  const copy = h("button", { type: "button", onclick: async () => { await navigator.clipboard.writeText(value); copy.textContent = "Copied"; } }, "Copy");
-  return h("div", { class: "copyable" }, h("label", {}, label, h("input", { readonly: true, value })), copy);
-};
 
 // Everything on this page that talks to other apps. Each action reports its own failure in one place.
 function connection() {
@@ -70,7 +66,9 @@ export function renderProfile(page, onSignedOut) {
     saved.hidden = false;
   });
   const signOut = h("button", { type: "button", onclick: async () => { await api("/logout", { method: "POST" }); onSignedOut(); } }, "Log out");
+  const step = h("section", { hidden: true });
+  secondStep(step).then(() => { step.hidden = !step.childElementCount; }, () => {});
   page.replaceChildren(h("h1", {}, "Your profile"),
     h("p", {}, "These rules are applied to every search, cart and order. A chat can add an allergy. Only this page can remove one."),
-    form, connection(), h("section", {}, h("h2", {}, state.profile.name ? `Signed in as ${state.profile.name}` : "Signed in"), signOut));
+    form, connection(), step, h("section", {}, h("h2", {}, state.profile.name ? `Signed in as ${state.profile.name}` : "Signed in"), signOut));
 }

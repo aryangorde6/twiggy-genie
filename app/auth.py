@@ -16,6 +16,7 @@ from app.models import ApiToken, RateWindow, User
 Kind = Literal["web", "mcp", "eval"]
 LIFETIMES = {"web": timedelta(days=7), "mcp": timedelta(days=60), "eval": timedelta(hours=24)}
 COOKIE_NAME = "twiggy_session"
+LONGEST_LIMIT = 3600
 # Hashing takes 32 MB and a whole core, on purpose. A crowd waits its turn instead of using up the server.
 _hashing = BoundedSemaphore(2)
 
@@ -91,8 +92,8 @@ def revoke(db: Session, user_id: int, kind: Kind, token: str | None = None) -> N
     db.execute(statement.values(revoked=True))
 
 
-def allow_request(db: Session, ip: str, action: str, limit: int) -> bool:
-    """A rolling minute shared across workers. Commit attempts even on failed logins."""
+def allow_request(db: Session, ip: str, action: str, limit: int, seconds: int = 60) -> bool:
+    """A rolling minute, or longer, shared across workers. Commit attempts even on failed logins."""
     bucket = token_hash(f"{action}:{ip}")
     now = time.time()
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
@@ -104,11 +105,11 @@ def allow_request(db: Session, ip: str, action: str, limit: int) -> bool:
     window = db.scalars(
         select(RateWindow).where(RateWindow.bucket == bucket).execution_options(populate_existing=True)
     ).one()
-    attempts = [at for at in window.attempts if at > now - 60]
+    attempts = [at for at in window.attempts if at > now - seconds]
     if len(attempts) >= limit:
         return False
     window.attempts = [*attempts, now]
-    db.execute(delete(RateWindow).where(RateWindow.last_seen <= now - 60))
+    db.execute(delete(RateWindow).where(RateWindow.last_seen <= now - LONGEST_LIMIT))
     return True
 
 

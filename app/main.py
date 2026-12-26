@@ -14,7 +14,7 @@ from starlette.staticfiles import StaticFiles
 
 from app.agent.llm import Model, configured_model
 from app.agent.prompts import load_rules
-from app.api import accounts, chat, commerce, connect, group
+from app.api import accounts, chat, commerce, connect, group, second_step
 from app.api.headers import SecretsStayOut, SecurityHeaders, docs_page
 from app.auth import Pace
 from app.config import Settings, settings
@@ -55,7 +55,7 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
     app.state.settings = options
     app.state.pace = Pace()
     app.add_middleware(SecurityHeaders)
-    for part in (accounts, commerce, chat, connect, group):
+    for part in (accounts, second_step, commerce, chat, connect, group):
         app.include_router(part.router, dependencies=[Depends(accounts.keep_pace)])
     app.router.routes.extend(connect.app_routes)
     app.add_api_route("/docs", docs_page, include_in_schema=False)
