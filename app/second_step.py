@@ -37,27 +37,37 @@ def is_on(db: Session, uid: int) -> bool:
     return step is not None and step.active
 
 
-def start(db: Session, uid: int, secret: str) -> str:
-    """A new key to type into the app. Nothing changes at log-in until its first code has come back."""
+def start(db: Session, uid: int, secret: str) -> str | None:
+    """A new key to type into the app. Nothing changes at log-in until its first code has come back.
+
+    None when the step is on already, perhaps since a moment ago from another browser. That key must stay.
+    """
     common.load_user(db, uid, lock=True)
     step = db.get(SecondStep, uid, populate_existing=True) or SecondStep(user_id=uid, last_turn=0, active=False)
+    if step.active:
+        return None
     step.salt = secrets.token_urlsafe(16)
     db.add(step)
     return b32encode(shared_key(secret, step.salt)).decode()
 
 
-def problem_with(sessions: sessionmaker, db: Session, uid: int, secret: str, code: str | None) -> str | None:
-    """Why this code doesn't count, or None. A code works once, and half a minute early or late, because clocks differ."""
-    if code is None:
-        return "CODE_NEEDED"
-    with sessions.begin() as counting:  # A transaction of its own, so that a refused try still counts.
-        if not auth.allow_request(counting, str(uid), "code", TRIES_AN_HOUR, seconds=3600):
-            return "TOO_MANY_CODES"
+def may_try(sessions: sessionmaker, uid: int) -> bool:
+    """Counted in a transaction of its own, so that a refused try still counts.
+
+    Call it before the request's own session has a connection. Requests that hold one and wait for a second
+    can use up all there are, and then nobody gets on.
+    """
+    with sessions.begin() as db:
+        return auth.allow_request(db, str(uid), "code", TRIES_AN_HOUR, seconds=3600)
+
+
+def accepts(db: Session, uid: int, secret: str, code: str) -> bool:
+    """A code works once, and half a minute early or late, because clocks differ."""
     common.load_user(db, uid, lock=True)
     if step := db.get(SecondStep, uid, populate_existing=True):
         key, now = shared_key(secret, step.salt), int(time.time() // HALF_MINUTE)
         for turn in (now - 1, now, now + 1):
             if turn > step.last_turn and secrets.compare_digest(code_at(key, turn), code):
                 step.last_turn = turn
-                return None
-    return "CODE_WRONG"
+                return True
+    return False

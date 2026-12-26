@@ -7,7 +7,7 @@ from collections import Counter
 
 import httpx
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -90,6 +90,8 @@ def shop():
             "/api/groups/{link}/me": {"name": "Eve", "diet": "veg", "allergens": []},
             "/api/eval/token": PROFILE, "/api/login": {"email": "asha@example.org", "password": "correct passphrase"},
             "/api/signup": PROFILE | {"email": "new@example.org", "password": "correct passphrase"},
+            "/api/second-step": {"password": "correct passphrase"}, "/api/second-step/on": {"code": "123456"},
+            "/api/second-step/off": {"code": "123456"},
         }
         yield http, sessions, asha, friend, ids, bodies
         while Person.browsers:
@@ -269,6 +271,38 @@ def test_a_limit_survives_another_callers_clean_up():
                 assert db.scalar(select(func.count()).select_from(RateWindow)) == 2
         finally:
             engine.dispose()
+
+
+def test_two_callers_after_a_quiet_hour_do_not_block_each_other():
+    """Each has touched its own old row, and then clears away old ones. On Postgres one of them got a deadlock."""
+    with database() as url:
+        engine = make_engine(url)
+        if engine.dialect.name == "sqlite":
+            engine.dispose()
+            return  # One writer at a time, so nobody can meet.
+        both, people = threading.Barrier(2, timeout=5), sessionmaker(engine)
+        for name in ("one", "two"):
+            with people.begin() as db:
+                auth.allow_request(db, name, "login", 10)
+        with people.begin() as db:
+            db.execute(update(RateWindow).values(last_seen=0))
+
+        def meet(_connection, _cursor, statement, *_):
+            if statement.startswith("INSERT"):
+                both.wait()
+
+        event.listen(engine, "after_cursor_execute", meet)
+        answers = []
+
+        def come_back(name):
+            with people.begin() as db:
+                answers.append(auth.allow_request(db, name, "login", 10))
+
+        threads = [threading.Thread(target=come_back, args=(name,)) for name in ("one", "two")]
+        [thread.start() for thread in threads]
+        [thread.join(10) for thread in threads]
+        engine.dispose()
+        assert answers == [True, True]
 
 
 def test_nothing_but_the_page_itself_is_served(shop):

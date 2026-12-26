@@ -112,7 +112,9 @@ def allow_request(db: Session, ip: str, action: str, limit: int, seconds: int = 
     if len(attempts) >= limit:
         return False
     window.attempts = [*attempts, now]
-    db.execute(delete(RateWindow).where(RateWindow.last_seen <= now - LONGEST_LIMIT))
+    # A row that somebody holds is not old, and two callers who wait for each other's would both be stuck.
+    old = select(RateWindow.bucket).where(RateWindow.last_seen <= now - LONGEST_LIMIT).with_for_update(skip_locked=True)
+    db.execute(delete(RateWindow).where(RateWindow.bucket.in_(old)))
     return True
 
 

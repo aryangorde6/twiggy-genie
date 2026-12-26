@@ -251,13 +251,21 @@ def login(body: Login, request: Request, response: Response, db: Database):
     uid = auth.login(request.app.state.sessions, body.email, body.password.get_secret_value())
     if uid is None:
         raise HTTPException(401, "Invalid email or password.")
+    if body.code and not second_step.may_try(request.app.state.sessions, uid):
+        return _code_refused("TOO_MANY_CODES")
     act_for(db, uid)
+    # Turning the step on takes the same lock. So this log-in either sees it, or is signed out by it.
+    user = load_user(db, uid, lock=True)
     if second_step.is_on(db, uid):
-        state = request.app.state
-        secret = state.settings.secret_key.get_secret_value()
-        if problem := second_step.problem_with(state.sessions, db, uid, secret, body.code):
-            return JSONResponse({"error": {"code": problem, "message": second_step.MESSAGES[problem]}}, 401)
-    return sign_in(db, db.get_one(User, uid), request, response)
+        if not body.code:
+            return _code_refused("CODE_NEEDED")
+        if not second_step.accepts(db, uid, request.app.state.settings.secret_key.get_secret_value(), body.code):
+            return _code_refused("CODE_WRONG")
+    return sign_in(db, user, request, response)
+
+
+def _code_refused(problem: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": problem, "message": second_step.MESSAGES[problem]}}, 401)
 
 
 @router.post("/logout")

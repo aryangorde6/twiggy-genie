@@ -17,7 +17,7 @@ from tests.databases import as_the_app, database
 
 @contextmanager
 def running_server(model=None, settings=None):
-    """A client for the server, and sessions of the test's own that see every row."""
+    """A client for the server, with the app itself as `client.app`, and sessions of the test's own that see every row."""
     with database() as database_url, socket.socket() as sock:
         engine, watching = make_engine(as_the_app(database_url)), make_engine(database_url)
         sessions = sessionmaker(engine)
@@ -37,6 +37,7 @@ def running_server(model=None, settings=None):
             assert server.started
             with httpx.Client(base_url=url, trust_env=False, timeout=10) as client:
                 assert client.get("/healthz").json() == {"status": "ok"}
+                client.app = api
                 yield client, sessionmaker(watching)
         finally:
             server.should_exit = True

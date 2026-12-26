@@ -16,6 +16,8 @@ function loginForm(onSignedIn) {
   const form = h("form", {}, email(),
     h("label", {}, "Password ", h("input", { name: "password", type: "password", autocomplete: "current-password", maxlength: 256, required: true })),
     second, problem(), h("button", { class: "primary" }, "Log in"));
+  // The next person at this screen may have no second step.
+  form.elements.email.addEventListener("input", () => second.replaceChildren());
   onSubmit(form, async (data) => {
     const body = { email: data.get("email"), password: data.get("password") };
     if (data.has("code")) body.code = data.get("code");

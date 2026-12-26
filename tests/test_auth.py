@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app import auth
+from app.config import Settings
 from app.geo import canonical_city
 from app.models import ApiToken
 from tests.live import running_server
@@ -45,16 +46,18 @@ def test_a_crowd_of_passwords_waits_its_turn(monkeypatch):
 def test_no_database_connection_is_held_while_a_password_is_checked(monkeypatch):
     real, held = auth.hashlib.scrypt, []
     account = {"email": "slow@example.org", "password": "correct passphrase"}
-    with running_server() as (client, sessions):
+    with running_server(settings=Settings(mcp_allowed_hosts="127.0.0.1:*", secret_key="s" * 32)) as (client, _):
         def scrypt(*args, **kwargs):
-            held.append(sessions.kw["bind"].pool.checkedout())
+            held.append(client.app.state.sessions.kw["bind"].pool.checkedout())
             return real(*args, **kwargs)
 
         monkeypatch.setattr(auth.hashlib, "scrypt", scrypt)
         assert client.post("/api/signup", json=account | {"city": "Pune", "diet": "veg"}).status_code == 200
         assert client.post("/api/login", json=account).status_code == 200
         assert client.post("/api/login", json=account | {"password": "wrong passphrase"}).status_code == 401
-    assert held == [0, 0, 0]
+        origin = {"Origin": str(client.base_url).rstrip("/")}
+        assert client.post("/api/second-step", json={"password": account["password"]}, headers=origin).status_code == 200
+    assert held == [0, 0, 0, 0]
 
 
 def test_scoped_tokens_expiry_and_revocation(db, make_user):

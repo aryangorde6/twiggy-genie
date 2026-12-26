@@ -2,12 +2,13 @@
 
 import base64
 import time
+from threading import Thread
 
 import httpx
 import pytest
 from sqlalchemy import select
 
-from app import second_step
+from app import auth, second_step
 from app.config import Settings
 from app.models import ApiToken, RateWindow, SecondStep
 from tests.live import running_server
@@ -127,6 +128,63 @@ def test_turning_it_on_signs_everybody_else_out(live, clock):
         assert other.get("/api/profile").status_code == 401 and http.get("/api/profile").status_code == 200
     with sessions() as db:
         assert db.scalars(select(ApiToken.revoked).where(ApiToken.kind == "web")).all().count(False) == 1
+
+
+def test_a_try_is_counted_before_the_request_holds_a_connection(live, clock, monkeypatch):
+    """One that holds a connection and waits for a second can stop everybody: 30 at once froze the site for 30 seconds."""
+    http, _ = live
+    key, held, real = turn_on(http, clock), [], auth.allow_request
+
+    def allow_request(db, who, action, *args, **kwargs):
+        if action == "code":
+            held.append(http.app.state.sessions.kw["bind"].pool.checkedout())
+        return real(db, who, action, *args, **kwargs)
+
+    monkeypatch.setattr(auth, "allow_request", allow_request)
+    assert http.post("/api/login", json=ASHA | {"code": code(key, clock)}).status_code == 200
+    assert http.post("/api/second-step/on", json={"code": "000000"}).status_code == 409
+    assert http.post("/api/second-step/off", json={"code": "000000"}).status_code == 409
+    assert held == [1, 1, 1] or held == [0, 0, 0]  # Its own, or none yet.
+
+
+def test_a_set_up_that_began_earlier_cannot_replace_the_live_key(live, clock, monkeypatch):
+    """Checking the password takes a while. Meanwhile the owner turns the step on in another browser."""
+    http, _ = live
+    key = http.post("/api/second-step", json={"password": ASHA["password"]}).json()["key"]
+    real = auth.login
+
+    def login(*args):
+        found = real(*args)
+        monkeypatch.setattr(auth, "login", real)
+        assert http.post("/api/second-step/on", json={"code": code(key, clock)}).status_code == 200
+        return found
+
+    with httpx.Client(base_url=http.base_url, trust_env=False, headers={"Origin": http.headers["Origin"]}) as other:
+        assert other.post("/api/login", json=ASHA).status_code == 200
+        monkeypatch.setattr(auth, "login", login)
+        assert other.post("/api/second-step", json={"password": ASHA["password"]}).status_code == 409
+    clock[0] += 60
+    assert http.post("/api/login", json=ASHA | {"code": code(key, clock)}).status_code == 200
+
+
+def test_a_log_in_under_way_does_not_outlive_turning_it_on(live, clock, monkeypatch):
+    http, _ = live
+    key = http.post("/api/second-step", json={"password": ASHA["password"]}).json()["key"]
+    real, answers = second_step.is_on, []
+    turning = Thread(target=lambda: answers.append(http.post("/api/second-step/on", json={"code": code(key, clock)}).status_code))
+
+    def is_on(db, uid):
+        found = real(db, uid)
+        monkeypatch.setattr(second_step, "is_on", real)
+        turning.start()
+        turning.join(1)  # It either finishes now, or waits until this log-in is over.
+        return found
+
+    with httpx.Client(base_url=http.base_url, trust_env=False) as thief:
+        monkeypatch.setattr(second_step, "is_on", is_on)
+        assert thief.post("/api/login", json=ASHA).status_code == 200
+        turning.join(10)
+        assert answers == [200] and thief.get("/api/profile").status_code == 401
 
 
 def test_turning_it_off_needs_a_code_too(live, clock):
