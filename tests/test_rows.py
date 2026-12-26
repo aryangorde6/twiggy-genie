@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from app.auth import token_hash
 from app.config import Settings
 from app.db import Base, make_engine
-from app.models import ApiToken, Cart, CartItem, Message, Order, User
+from app.models import ApiToken, Cart, CartItem, ConnectedApp, Message, Order, User
 from app.rows import RULES, SHARED, act_for, hold, new_user_id, protect
 from tests.databases import ROOT, SERVER, as_the_app
 from tests.live import running_server
@@ -134,6 +134,8 @@ def test_the_daily_clean_up_forgets_only_who_cannot_come_back(town):
             db.flush()
             db.add(CartItem(user_id=who, restaurant_id="R001", dish_id="D0001", quantity=1))
         numbers = {name: person.id for name, person in shoppers.items()}
+        for days in (39, 41):  # Two apps that registered, and nobody ever let in.
+            db.add(ConnectedApp(id=f"idle-{days}", details={}, created_at=datetime.now(UTC) - timedelta(days=days)))
     before = seen(everything)
     with everything.kw["bind"].connect() as connection:
         for _ in range(2):
@@ -141,6 +143,7 @@ def test_the_daily_clean_up_forgets_only_who_cannot_come_back(town):
     after = seen(everything)
     with everything() as db:
         left = set(db.scalars(select(User.id)).all())
+        assert db.get(ConnectedApp, "idle-39") and not db.get(ConnectedApp, "idle-41")
     assert {asha, ravi, numbers["today"]} == left and not {numbers["old"], numbers["guest"]} & left
     assert len(before["cart_items"] - after["cart_items"]) == len(before["carts"] - after["carts"]) == 2
     for table in ("orders", "order_items", "messages", "chats", "group_orders", "group_friends", "connections", "confirmations"):
