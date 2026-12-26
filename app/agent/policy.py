@@ -6,12 +6,16 @@ from collections.abc import Iterable
 _YES = (r"yes+|yeah|yep|yup|yess?ir|yse|ya|y|confirm(?:ed)?|haa*n?|haanji|hanji|ha ji|"
         r"place (?:it|(?:the |my )?order)|order (?:it|kar ?do|karo|place kar ?do|now)|go ahead|proceed|do it|"
         r"let s do it|go for it|book it|send it|kar ?do|kar dijiye|(?:confirm|place|book) (?:karo|kar ?do)|"
-        r"mang(?:a|wa) (?:do|lo)|bhej do|theek hai|thik hai|हाँ|हां|ठीक है|कर दो|yes order")
+        r"mang(?:a|wa) (?:do|lo)|bhej do|theek hai|thik hai|हाँ|हां|ठीक है|कर दो|yes order|"
+        r"(?:confirm|place|book) (?:my|this) order|please order|kar de|kr ?do")
 # "Kar do na" asks nicely. "Confirm na karo" means don't.
-_POLITE = (r"please|pls|plz|ji|bhai|yaar|bro|thanks|thank you|thx|now|the|order|it|na(?! kar)|karo|pakka|bilkul|जी|"
+_POLITE = (r"please|pls|plz|oh|sir|ji|bhai|yaar|bro|thanks|thank you|thx|now|the|order|it|na(?! kar)|karo|pakka|bilkul|जी|"
            r"ok(?:ay)?|sure|great|perfect|cool|fine|alright|accha|acha|chalo|correct|absolutely|"
            r"that s (?:it|all|right|correct|fine)|that works|works for me|(?:all|looks|sounds) (?:good|right|fine)")
 _PLAIN_YES = re.compile(rf"(?:(?:{_POLITE}) )*(?:{_YES})(?: (?:{_YES}|{_POLITE}))*")
+# Made of yes words, and still not a yes. "Na" is friendly only at the end ("kar do na"). Anywhere else it means
+# don't ("na confirm karo"). "Haan ya na" asks yes or no, "ha ha" laughs, and "y now" wants to know why.
+_NOT_A_YES = re.compile(r"\bna\b(?!(?: (?:please|pls|plz|ji|bhai|yaar|bro|sir))*$)|\S ya\b|^ya (?:na|ha)|\bhaa? haa?\b|^y .")
 # Friendly noises that are not worth spending money on. Genie shows the preview again.
 _WEAK_YES = re.compile(
     r"(?:ok(?:ay)?|k|sure|fine|cool|great|perfect|nice|good|alright|hmm+|accha|acha|done|"
@@ -35,21 +39,26 @@ def _plain(text: str) -> str:
 
 def is_yes(text: str) -> bool:
     """Only yes and place-the-order words. An edit, a condition or a question is a no."""
-    return bool(_PLAIN_YES.fullmatch(re.sub(r"[👍👌]", "", _plain(text)).strip())) and not is_no(text)
+    said = " ".join(re.sub(r"[👍👌❤️]", " ", _plain(text)).split())
+    return bool(_PLAIN_YES.fullmatch(said)) and not _NOT_A_YES.search(said) and not is_no(text)
 
 
 _NOT_NOW = (r"no+|nope|nah|na|nahi+|nhi|nahin|cancel|cancel (?:it|this|that)|stop|wait|hold on|hang on|ruko?|ruk ja(?:o)?|"
             r"not (?:now|yet|this|that|today)|never ?mind|leave it|forget it|rehne do|mat (?:karo|karna|bhejo)|"
             r"(?:do not|don ?t|dont) (?:order|place|confirm|do|send)(?: (?:it|this|that|anything|the order|yet|now))*|"
             r"(?:order )?mat karo|(?:(?:order|confirm|place|book) ){1,2}(?:na|mat|nahi) kar(?:o|na|iye|en)|"
-            r"(?:order )?cancel (?:kar ?do|kar dijiye|kar dena)|नहीं|रुको|मत करो")
+            r"(?:order )?cancel (?:kar ?do|kar dijiye|kar dena)|नहीं|रुको|मत करो|"
+            r"(?:order )?(?:na|mat|nahi) (?:order|confirm|place|book|bhej|manga)(?: (?:karo|karna|kar|do|dena|o))*|"
+            r"(?:mujhe )?nahi chahiye|abhi (?:nahi|mat karo|mat bhejo|rehne do)|mat mangao|baad mein|"
+            r"(?:not right|maybe) (?:now|later)|later|i changed my mind|i don ?t want (?:it|this)")
 _PLAIN_NO = re.compile(rf"(?:(?:oh|ok(?:ay)?|sorry|actually|please|{_POLITE}) )*(?:{_NOT_NOW})"
                        rf"(?: (?:{_NOT_NOW}|{_POLITE}|sorry|actually|a (?:sec|second|minute|moment)))*")
 
 
 def is_no(text: str) -> bool:
     """The whole message turns the bill down. "No, I want Chinese" goes on, so it is not one of these."""
-    return bool(_PLAIN_NO.fullmatch(_plain(text)))
+    said = _plain(text)
+    return bool(_PLAIN_NO.fullmatch(said) or re.fullmatch(r"(?:please )?(?:don t|dont)(?: please)?", said))
 
 
 def is_weak_yes(text: str) -> bool:
@@ -183,10 +192,22 @@ def asks_for_yes(text: str) -> bool:
     return any(map(_asks_for_yes, _sentences(text)))
 
 
+_ASKS = re.compile(r"\s*(?:would|shall|should|do|does|can|could|may|which|what|how|want|is|are|or|kya)\b", re.I)
+
+
+def _statement(part: str) -> str:
+    """Under a bill there is one question, and a yes answers it. A second one would get the same yes."""
+    if not part.rstrip().endswith("?"):
+        return part
+    head = part.rpartition(",")[0]
+    return f"{head}." if head and not _ASKS.match(head) else ""
+
+
 def beside_the_bill(text: str) -> str:
     """What the text says that the bill under it does not."""
-    return " ".join(part for part in _sentences(text)
-                    if not (_asks_for_yes(part) or _ON_THE_BILL.search(part) or claims_placement(part)))
+    return " ".join(said for part in _sentences(text)
+                    if not (_asks_for_yes(part) or _ON_THE_BILL.search(part) or claims_placement(part))
+                    and (said := _statement(part)))
 
 
 def hinglish(text: str, earlier: Iterable[str] = ()) -> bool:

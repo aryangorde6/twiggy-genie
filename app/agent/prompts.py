@@ -53,7 +53,7 @@ CHANGE_CART = {
                                  "description": "How many the cart should hold in the end. 0 removes the dish."},
                 }}},
             "message": {"type": "string",
-                        "description": "Needed when you leave out or replace something they asked for: say what and "
+                        "description": "Never a question. Needed when you leave out or replace something they asked for: say what and "
                                        "why in one short sentence. Otherwise leave it out."},
         },
     },

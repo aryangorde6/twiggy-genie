@@ -16,7 +16,8 @@ _NAME = r"([\w ()'-]+?)"
 _QUANTITY = re.compile(r"(?:(?:ok|okay|yes|yeah|yep|haan|no|but|actually|please|hmm|oh|wait|sorry|and|then|now|can you|"
                        rf"could you|just)[ ,.!]+)*make (?:it|that) {_HOW_MANY}(?: please)?")
 # "Do kar do", make it two. Only under a bill: under a list "2 kar do" is the second dish.
-_PLATES = re.compile(rf"(?:(?:isko|isse|ise|usko) )?{_HOW_MANY}(?: plates?)? kar ?(?:do|dena|dijiye)(?: please| ji| bhai| yaar)?")
+_PLATES = re.compile(rf"(?:(?:ok|okay|yes|haan|ha|ji|no|nahi|nhi|arre|bhai)[ ,.!]+)*(?:(?:isko|isse|ise|usko) )?{_HOW_MANY}(?: plates?)? kar ?(?:do|dena|dijiye)(?: please| ji| bhai| yaar)?")
+_THINKING = re.compile(r"\b(?:hmm+|nice|good|cool|great|perfect|done)\b")
 _INSTEAD = re.compile(r"\b(?:swap|replac\w*|instead|something else|badal\w*|ki jagah)\b", re.I)
 _REMOVE = (
     re.compile(rf"(?:please )?(?:remove|delete|take out|drop) (?:the |my )?{_NAME}(?: from (?:my |the )?(?:cart|order))?(?: please)?"),
@@ -132,7 +133,10 @@ class Shortcuts:
         """The yes to the question above."""
         last = self.turn.history[-1] if self.turn.history else {}
         dishes = (last.get("details") or {}).get("replace")
-        if not dishes or not (policy.is_yes(self.turn.message) or policy.is_weak_yes(self.turn.message)):
+        message = self.turn.message
+        # "Ok" agrees. "Hmm" and "nice" may only be thinking aloud, and an emptied cart can't be brought back.
+        agrees = policy.is_yes(message) or policy.is_weak_yes(message) and not _THINKING.search(message.casefold())
+        if not dishes or not agrees:
             return False
         cleared = yield from self.tool("clear_cart")
         if "error" in cleared:

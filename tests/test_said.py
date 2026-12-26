@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.hindi import to_latin
 from app.agent import policy
 from app.agent.preferences import exclusions, mentions_allergies
 from app.guardrails import normalize_allergens, unknown_allergens
@@ -168,3 +169,52 @@ def test_a_friendly_na_is_still_a_yes(text):
 @pytest.mark.parametrize("text", ["cancel kar do", "cancel kar dijiye", "order cancel kar do", "confirm na karo", "cancel karo"])
 def test_a_no_to_the_bill_in_hinglish(text):
     assert policy.is_no(text)
+
+
+# The second review, 26 December in the evening
+
+
+@pytest.mark.parametrize("said", [
+    "order na confirm karo", "na confirm karo", "please na confirm karo", "haan na confirm karo", "order na place karo", "na bhej do",
+    "na, do it", "ना कन्फर्म करो", "ऑर्डर ना प्लेस करो", "na go ahead", "na proceed", "ha ha", "ha ha ok", "ha ha thanks", "हा हा हा",
+    "haan ya na", "हाँ या ना", "confirm karo ya na", "order karo ya na", "y now",
+])
+def test_yes_words_that_are_not_a_yes(said):
+    assert not policy.is_yes(to_latin(said))
+
+
+@pytest.mark.parametrize("said", [
+    "kar do na", "haan na", "order kar do na please", "haan haan kar do", "ha bhai", "ya", "ya sure", "haan ji haan", "yes sir", "oh yes",
+    "confirm my order", "confirm this order", "please order", "haan kar de", "kr do", "yes ❤️",
+])
+def test_everyday_ways_to_say_yes(said):
+    assert policy.is_yes(to_latin(said))
+
+
+@pytest.mark.parametrize("said", [
+    "don't", "please don't", "nahi chahiye", "abhi nahi", "abhi mat karo", "abhi mat bhejo", "mat mangao", "i changed my mind",
+    "i don't want it", "not right now", "maybe later", "baad mein", "नहीं चाहिए", "na confirm karo", "order na confirm karo",
+])
+def test_everyday_ways_to_say_no(said):
+    assert policy.is_no(to_latin(said)) and not policy.is_yes(to_latin(said))
+
+
+@pytest.mark.parametrize("said, saved", [
+    ("no thanks i'm allergic to egg", ["egg"]), ("no i have an egg allergy", ["egg"]), ("not that one i'm allergic to egg", ["egg"]),
+    ("please don't forget i'm allergic to egg", ["egg"]), ("don't forget my peanut allergy", ["peanut"]),
+    ("remove the chikki i'm allergic to peanuts", ["peanut"]), ("please remove the paneer because i'm allergic to dairy", ["dairy"]),
+    ("can you remove the chikki i am allergic to peanuts", ["peanut"]), ("i'm allergic to peanuts, remove the chikki", ["peanut"]),
+    ("does it have peanuts? i'm allergic to them", ["peanut"]), ("i love eggs but i'm allergic to them", ["egg"]),
+    ("is there egg in it? i'm allergic to it", ["egg"]), ("i am allergic to fish prawns and eggs", ["egg", "fish", "shellfish"]),
+    ("i have egg, milk and nut allergies", ["dairy", "egg", "peanut", "tree_nut"]), ("mujhe egg se allergy hai", ["egg"]),
+    ("i'm not allergic to egg", []), ("i don't think i'm allergic to egg", []), ("remove my peanut allergy", []),
+    ("please delete the peanut allergy from my profile", []), ("i'm allergic to them", []), ("is it spicy? i'm allergic to it", []),
+])
+def test_an_allergy_is_heard_wherever_it_stands(said, saved):
+    assert mentions_allergies(said) == saved
+
+
+def test_there_is_one_question_under_a_bill():
+    assert policy.beside_the_bill("There is no raita here. Would you like a Medu Vada instead?") == "There is no raita here."
+    assert policy.beside_the_bill("No raita here, would you like a vada instead?") == "No raita here."
+    assert policy.beside_the_bill("I left out the raita.") == "I left out the raita."

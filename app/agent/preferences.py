@@ -10,8 +10,16 @@ from app.guardrails import KNOWN_ALLERGENS, only_allergens, words
 from app.services.phrases import ALLERGY_FIRST, DISH_NAMES, MISSPELT, foods, parse
 from app.services.search import FILLERS
 
+# Where somebody starts to say what they can't eat. Voice and phone typing leave the comma out: "no thanks i'm
+# allergic to egg", "remove the chikki i'm allergic to peanuts".
+_STATES = (r"(?:(?:i'm|im|i am|we are|we're|she's|he's|she is|he is|my \w+ is) (?:\w+ ){0,2}(?:allergic|intolerant)|"
+           r"(?:i|we) have (?:an? )?(?:[\w'-]+ ){0,3}allerg|my \w+ has (?:an? )?(?:[\w'-]+ ){0,3}allerg|"
+           r"(?:mujhe|mujhko) (?:[\w'-]+ ){0,4}allerg)")
 _CLAUSE = re.compile(
     r"[.;!\n]|(?<=\?)|\b(?:but|lekin|magar|however|though)\b|"
+    r"\b(?:because|since|as)\b |\b(?:don't|dont|do not|never) forget\b(?: that| about)?|"
+    rf"(?<!think)(?<!believe)(?<!said)(?<!sure)(?<!that)(?<!if)(?<!doubt) (?={_STATES})|"
+    r",? \b(?=(?:remove|delete|clear) (?:the|it|this|that)\b(?! \w* ?allerg))|"
     r",\s*(?=(?:i|i'm|im|my|we|what|what's|which|can|could|please|show|find|order|get|suggest|so|"
     r"mujhe|mera|meri|kya|no other)\b)"
 )
@@ -25,6 +33,7 @@ _FIRST_PERSON = re.compile(
     r"\b(?:i have|i've got|my|mujhe|mera|meri)\b.*\b(?:allerg|intoleran)"
 )
 _ALLERGIC_TO = re.compile(r"\b(?:allergic|allerg(?:y|ies)|intoleran(?:t|ce)|sensitive) (?:to|of) (.+)")
+_TO_THEM = re.compile(r"\ballergic to (?:it|them|those|these|this|that)\b")
 _LISTED = re.compile(r"\ballerg(?:y|ies|ens?) ?(?::|are|is|-) ?(.+)")
 _AFTER_A_COMMA = re.compile(r"\ban allergy, ([^,]+)")
 _CONDITION = re.compile(
@@ -45,9 +54,11 @@ _NOT_A_FOOD = frozenset("""
     a an any anything the i i'm im am is are my me have has no none nothing not of to food foods some
     severe serious mild bad known other much too very really also nut-free certain nahi koi se ko hai
     main mein mujhe mera meri mere gone over cured better fine more longer now anymore
+    it them those these this that
 """.split())
 # Words in dish names that a person can also be allergic to. The others, such as dosa, are always a dish.
 _INGREDIENTS = frozenset("chicken mutton fish prawn crab egg rice quinoa millet lemon chocolate fruit sprout".split())
+_OFTEN_MISSING = frozenset({"fish", "sesame", "mustard", "coconut"})  # No menu lists these allergens.
 _DISH_WORDS = {word for name in DISH_NAMES for word in name} - _INGREDIENTS
 _NOT_AN_ALLERGY = FILLERS | {"vegetarian", "vegan", "nonveg", "jain", "spicy", "mild", "sweet", "dessert", "chinese", "healthy"}
 # "I'm vegetarian" holds for the whole chat, whatever the profile says. Friends and questions don't count.
@@ -100,6 +111,8 @@ def _listed(phrase: str, *, known_only: bool = False) -> set[str]:
         # "Paneer" is the dish when someone dislikes it and dairy when they are allergic.
         names = {"dairy" if name == "paneer" else name for name in names}
         known = names & (KNOWN_ALLERGENS | {"fish"})
+        if known and "shell" not in words:
+            known |= {word for word in words if word in _OFTEN_MISSING}  # "Fish prawns and eggs", said without commas.
         result |= known or (set() if known_only or len(words) > 3 else names)
     return {name for name in result if len(name) <= 40}
 
@@ -123,6 +136,11 @@ def _allergies(clause: str) -> set[str]:
             named = {word for n, word in enumerate(words, 1) if n == len(words) or words[n] in ("aur", "and")}
             known = _listed(match[1], known_only=True)
             result |= known | (set() if known and len(named) < 2 else set().union(*map(_listed, named)))
+            # "Egg, milk and nut allergies": the list goes on in front, as long as each word is an allergen.
+            front = clause[:match.start()]
+            while (last := re.search(r"([\w-]+),\s*$", front)) and foods(last[1]) & (KNOWN_ALLERGENS | _OFTEN_MISSING):
+                result |= foods(last[1]) & (KNOWN_ALLERGENS | _OFTEN_MISSING)
+                front = front[:last.start()]
     if match := _CANNOT_EAT.search(clause) or _NOT_EATEN.search(clause):
         result |= _listed(match[1], known_only=True)
     if re.search(r"\bco?eliac\b", clause) and not _NEGATED.search(clause[:clause.find("eliac")]):
@@ -132,11 +150,15 @@ def _allergies(clause: str) -> set[str]:
 
 def mentions_allergies(text: str) -> list[str]:
     """Allergies the person states as theirs. Only these change the saved profile."""
-    result = set()
+    result, before = set(), ""
     for clause in _clauses(text):
         temporary = _FOR_NOW.search(clause) and "allerg" not in clause
         if not temporary and (_FIRST_PERSON.search(clause) or not _is_question(clause)):
             result |= _allergies(clause)
+        if (them := _TO_THEM.search(clause)) and not _NEGATED.search(clause[:them.start()]):
+            # "Does it have peanuts? I'm allergic to them."
+            result |= set().union(*map(foods, before.rstrip("?").split())) & (KNOWN_ALLERGENS | _OFTEN_MISSING)
+        before = clause
     return sorted(result)
 
 
