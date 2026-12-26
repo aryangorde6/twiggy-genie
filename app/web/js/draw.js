@@ -67,7 +67,7 @@ export function billBody(preview, profile) {
     h("ul", { class: "checks" },
       checks.diet !== "nonveg" && check(checks.diet_ok, own(`${DIETS[checks.diet]} only`)),
       (known.length || !unknown.length) && check(true, own(allergies)),
-      unknown.length && check(false, `Can’t check ${list(unknown)} against the menu`),
+      unknown.length > 0 && check(false, `Can’t check ${list(unknown)} against the menu`),
       shared && check(true, "Every friend’s dishes fit that friend’s own rules"),
       checks.notes?.map((note) => check(false, note)),
       check(!checks.over_budget, checks.over_budget ? `Over your ${rupees(checks.budget)} budget, so you’ll be asked twice` : `Within your ${rupees(checks.budget)} budget`),

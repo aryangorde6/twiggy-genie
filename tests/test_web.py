@@ -6,7 +6,9 @@ import shutil
 import subprocess
 from itertools import product
 from pathlib import Path
+from uuid import uuid4
 
+import httpx
 import pytest
 
 from app.geo import CITY_CENTRES
@@ -97,6 +99,60 @@ def test_the_table_draws_the_same_rules_the_server_applies():
     assert len(drawn) == len(list(product(range(4), range(len(KNOWN_ALLERGENS) + 1), range(8))))
     for diet, allergen, (name, kind, jain, allergens), stays in drawn:
         assert stays == (diet_allows(diet, kind, jain) and allergen not in allergens), (diet, allergen, name)
+
+
+# A page made of nothing, which refuses whatever is neither a word nor an element. A browser would print it: a list
+# that is empty has the length 0, and "0" once stood on every bill.
+BARE_PAGE = """
+  class Element {
+    constructor(tag) { this.tag = tag; this.parts = []; this.style = {}; }
+    setAttribute() {}
+    addEventListener() {}
+    append(...parts) {
+      for (const part of parts) if (typeof part !== "string" && !(part instanceof Element)) throw new Error(`<${this.tag}> prints ${part}`);
+      this.parts.push(...parts);
+    }
+    get text() { return this.parts.map((part) => part.text ?? part).join(" "); }
+  }
+  globalThis.document = { createElement: (tag) => new Element(tag), createElementNS: (_, tag) => new Element(tag) };
+  globalThis.matchMedia = () => ({ matches: true });
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node to run the page's own drawing code")
+@pytest.mark.parametrize("allergens, dishes, says", [
+    ([], ["D0001"], "No allergies to avoid"),
+    (["peanut"], ["D0001"], "No peanuts"),
+    (["kiwi"], ["D0001"], "Can’t check kiwi against the menu"),
+    (["peanut", "kiwi"], ["D0001"], "No peanuts Can’t check kiwi against the menu"),
+    ([], ["D0001"] * 7, "Above ₹2,000, so you’ll be asked twice"),
+])
+def test_bills_orders_and_dishes_are_drawn_from_words_only(http, allergens, dishes, says):
+    origin = str(http.base_url).rstrip("/")
+    with httpx.Client(base_url=origin, trust_env=False, headers={"Origin": origin}) as me:
+        me.post("/api/signup", json={"email": f"{uuid4().hex}@example.com", "password": "a-long-test-password", "diet": "nonveg",
+                                     "allergens": allergens, "city": "Bengaluru", "budget": 5000}).raise_for_status()
+        for dish in dishes:
+            me.post("/api/cart/items", json={"dish_id": dish}).raise_for_status()
+        drawn = {"profile": me.get("/api/profile").json(), "found": me.get("/api/restaurants", params={"query": "dosa"}).json(),
+                 "bill": me.post("/api/orders/preview").json()}
+        placed = me.post("/api/orders", json={"confirmation_id": drawn["bill"]["confirmation_id"]}).json()
+        if placed["status"] == "needs_second_confirmation":
+            drawn["again"], placed = placed, me.post("/api/orders", json={"confirmation_id": placed["second_confirmation_id"]}).json()
+        drawn["order"] = me.get(f"/api/orders/{placed['order_id']}").json()
+    script = f"""{BARE_PAGE}
+      const {{ billBody, bestFirst, dishRow, orderBody }} = await import("{(WEB / "js/draw.js").as_uri()}");
+      const {{ h }} = await import("{(WEB / "js/dom.js").as_uri()}");
+      const {{ profile, bill, again, order, found }} = {json.dumps(drawn)};
+      const all = [h("div", {{}}, billBody(bill, profile)), h("div", {{}}, billBody(bill)), h("div", {{}}, orderBody(order)),
+        ...bestFirst(found).map((dish, n) => dishRow(dish, n + 1, () => {{}}))];
+      if (again) all.push(h("div", {{}}, billBody(again, profile)));
+      console.log(JSON.stringify(all.map((element) => element.text)));"""
+    answer = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=20)
+    assert not answer.returncode, answer.stderr
+    bill, *others = (" ".join(text.split()) for text in json.loads(answer.stdout))
+    assert says in bill and len(others) > 3
+    assert not [text for text in (bill, *others) if re.search(r"undefined|null|NaN|\[object|\bfalse\b", text)]
 
 
 def test_every_dish_on_the_menu_has_a_picture():

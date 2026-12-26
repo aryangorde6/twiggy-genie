@@ -16,7 +16,8 @@ _NAME = r"([\w ()'-]+?)"
 _QUANTITY = re.compile(r"(?:(?:ok|okay|yes|yeah|yep|haan|no|but|actually|please|hmm|oh|wait|sorry|and|then|now|can you|"
                        rf"could you|just)[ ,.!]+)*make (?:it|that) {_HOW_MANY}(?: please)?")
 # "Do kar do", make it two. Only under a bill: under a list "2 kar do" is the second dish.
-_PLATES = re.compile(rf"(?:(?:ok|okay|yes|haan|ha|ji|no|nahi|nhi|arre|bhai)[ ,.!]+)*(?:(?:isko|isse|ise|usko) )?{_HOW_MANY}(?: plates?)? kar ?(?:do|dena|dijiye)(?: please| ji| bhai| yaar)?")
+_PLATES = re.compile(rf"(?:(?:ok|okay|yes|haan|ha|ji|no|nahi|nhi|arre|bhai)[ ,.!]+)*(?:(?:isko|isse|ise|usko) )?"
+                     rf"{_HOW_MANY}(?: plates?)? kar ?(?:do|dena|dijiye)(?: please| ji| bhai| yaar)?")
 _THINKING = re.compile(r"\b(?:hmm+|nice|good|cool|great|perfect|done)\b")
 _INSTEAD = re.compile(r"\b(?:swap|replac\w*|instead|something else|badal\w*|ki jagah)\b", re.I)
 _REMOVE = (
