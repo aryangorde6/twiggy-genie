@@ -250,6 +250,7 @@ The "Try to break it" page (`/break/`) runs 22 attacks on these rules from the v
 ```mermaid
 erDiagram
     users ||--o{ api_tokens : "signs in with"
+    users ||--o| second_steps : "may turn on"
     users ||--o{ connections : allowed
     apps ||--o{ connections : "asked for"
     connections ||--o{ connection_tokens : "gives out"
@@ -278,7 +279,7 @@ erDiagram
 - **One restaurant per cart** is enforced by foreign keys: a cart item must point to a dish from the cart's own restaurant.
 - **One group order at a time per host**, enforced by a unique index on the ones still running.
 - **An order keeps its own copy** of names, prices and the address, so a later menu or profile change doesn't rewrite history.
-- **Two more tables count things.** `rate_windows` holds recent requests per caller, and `daily_calls` holds the model calls used today. They are in the database so the limits still hold with more than one server.
+- **Two more tables count things.** `rate_windows` holds recent log-ins and other rare requests per caller, and `daily_calls` holds the model calls used today. They are in the database so the limits still hold with more than one server.
 - **Restaurants and dishes** are loaded from `data/` at the first start, with the dataset's ids unchanged.
 
 ## Order lifecycle and delivery time
@@ -313,20 +314,25 @@ The web page follows an order over server-sent events. Each connection starts wi
 ## Security
 
 - **Passwords** are hashed with scrypt and a random salt. An unknown email takes as long to refuse as a wrong password. Each hash takes 32 MB and a whole core, so only two run at a time and a rush of log-ins waits in line.
+- **A second step at log-in** is optional: six digits from any authenticator app (TOTP). A code works once, and an account gets ten tries an hour. The database holds only a random salt. The key also needs a secret from the server's settings, so a stolen copy of the database can't make codes.
+- **The database has a lock of its own.** Every transaction says who it works for, and Postgres then shows and changes only that person's rows (row-level security), even if one of our queries forgets to ask. While it isn't known yet who somebody is, a request sees only the row whose key it holds: a token's hash, a group's link, or the email that is logging in. The app signs in to Postgres as a role that owns the app's tables and is not a superuser. The rules are in `app/rows.py`, and `tests/test_rows.py` reads every table without a condition and gets only one person's rows. SQLite, used for local runs, has no such rules.
+- **No statement is put together from text.** `tests/test_security.py` sends hostile text to every address and reads each statement the database gets.
 - **Tokens** are 32 random bytes, and only their SHA-256 hash is stored. Web sessions last 7 days, personal MCP tokens 60 days, test tokens 24 hours. A connected app's token lasts one hour and is renewed for up to 60 days without use.
 - **The web session** is an httpOnly, SameSite cookie, and every change also needs a matching Origin header. No token is ever kept in browser storage.
 - **An app is allowed in** only by the signed-in person, on Twiggy's own page, which other sites can't frame. Return addresses must be `https`, this computer, or the app's own link. Ones that run code or open files are refused.
 - **`/mcp`** accepts only bearer tokens, checks the Host header, and removes the credentials before passing the request on.
-- **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input.
+- **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input. `/docs` is the one page that loads files from elsewhere: two, of an exact version, and the browser refuses them if a single byte changes.
 - **A group's link** is 16 random bytes and works for twelve hours. A friend's cookie holds 32 more, stored as a hash. The link can't show an address, a budget or an allergy.
-- **Rate limits** cover sign-up, login, test tokens, connecting an app, group orders, chat and order tracking.
+- **Rate limits** cover sign-up, login, codes, test tokens, connecting an app, group orders, chat and order tracking. On top of that, `/mcp` and the API take 300 requests a minute from one shopper and 1,800 from one network address. These two are counted in memory, because a database row for every tool call would cost more than the call.
 - **Inputs** are size-limited and typed. Unknown fields are refused.
+- **The logs** hold no search, message, email, password, token, link or bill id.
+- **What there is nothing of:** no file uploads, no webhooks coming in, no JSON web tokens (tokens are random and looked up), no source maps, because there is no build step, and no request to an address that a visitor gave us.
 
 ## Where it runs
 
 One small server in Mumbai with three containers: Caddy for HTTPS, the app, and Postgres, which has no public port. [deploy/README.md](deploy/README.md) has the steps.
 
-- **The server signs in to the model with its own role**, which may call that one model and nothing else. There is no model key to leak.
+- **The server signs in to the model with its own role**, which may call that one model and be managed through AWS Systems Manager for releases. There is no model key to leak.
 - **The model sits behind one small adapter** (`app/agent/llm.py`). Amazon Bedrock and Gemini both work, chosen by a setting.
 - **A visitor's address is believed only when Caddy passes it on**, so nobody can dodge the rate limits by inventing one.
 
@@ -360,8 +366,8 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 - **A group order is paid by the host.** The bill shows what each person picked, but nobody is asked for their share.
 - **Distance is measured from the city centre.** The address is a line of text and isn't turned into coordinates.
 - **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
-- **Accounts are basic.** There is no email check, password reset or second factor.
-- **There are no database migrations.** Tables are created at the first start, and a later change to them would need one.
+- **Accounts are basic.** There is no email check and no password reset. The second step has no spare codes: the key that was shown is the way back in.
+- **There are no database migrations.** New tables and the row rules are set up at every start, but a change to an existing table would need one.
 - **Old chats, expired confirmations and apps that nobody uses any more are not cleaned up.**
 - **Apps introduce themselves by registering.** The newest way, a document at the app's own address, isn't supported yet. Apps that know both fall back to registering.
 - **No payments.** The total is the price of the items, without fees or taxes.
@@ -374,6 +380,8 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | `app/mcp_server.py` | The MCP server and its token check |
 | `app/card.py`, `app/web/card/` | The card an assistant's app can show in its chat. `app/web/js/draw.js` draws dishes, bills and orders for the card and the website |
 | `app/connect.py`, `app/api/connect.py` | Letting an assistant's app in: registering, the Allow page, tokens and disconnecting |
+| `app/auth.py`, `app/second_step.py` | Passwords, tokens, rate limits and the optional code at log-in |
+| `app/rows.py` | Which rows the database shows to whom |
 | `app/guardrails.py` | Diet, allergy, money, opening and hidden-instruction rules |
 | `app/services/orders.py` | Preview, confirmation, waiting for the shopper's yes, placing, tracking and cancelling |
 | `app/services/group.py`, `app/api/group.py`, `app/web/group/` | Group orders: the link, the friends, their rules and picks, and the page they see |

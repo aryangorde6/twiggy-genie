@@ -4,7 +4,7 @@
 
 Order food from any AI assistant, or from Twiggy's own chat. Say "something spicy under ₹300, no peanuts, I'm vegetarian" and it finds dishes that are safe for you, shows the bill, and orders only after you say yes.
 
-**The AI can suggest anything. It can't order anything: only your yes to the bill does.** That is true in Genie's own chat and in every assistant you connect, because [Twiggy asks you itself](#who-says-yes). Diet, allergies and budget are enforced by code too, not by the prompt. [ARCHITECTURE.md](ARCHITECTURE.md) explains how. The one exception is a [test token](#get-a-test-token), which belongs to a script with nobody to ask.
+**The AI can suggest anything. It can't order anything: only your yes to the bill does.** That is true in Genie's own chat and in every assistant you connect, because [Twiggy asks you itself](#who-says-yes). Diet, allergies and budget are enforced by code too, not by the prompt. [ARCHITECTURE.md](ARCHITECTURE.md) explains how. The one exception is a [test token](#get-a-test-token), which belongs to a script with nobody to ask. An app that shows our question is [trusted to pass on your real answer](ARCHITECTURE.md#known-limits), so give a personal token only to an app you trust.
 
 | The question | What was measured |
 |---|---|
@@ -204,7 +204,7 @@ docker run --rm -p 8080:8080 twiggy-genie
 uv run pytest
 ```
 
-There are about 900 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` points to a server where it may create databases:
+There are about 1,200 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` names a superuser of a throwaway server. The app under test then signs in as a role without those rights, as it does on the live server:
 
 ```bash
 docker run -d --rm --name twiggy-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=local-test-only postgres:17-alpine
@@ -218,7 +218,7 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 
 | | Requirement | Status | Where to look |
 |---|---|---|---|
-| M1 | Accounts and profile | Built, with a list of the apps you let in | `/`, `app/api/accounts.py` |
+| M1 | Accounts and profile | Built, with a list of the apps you let in and an optional code at log-in | `/`, `app/api/accounts.py`, [Security](ARCHITECTURE.md#security) |
 | M2 | Commerce API | Built | `/docs`, `app/services/` |
 | M3 | MCP server | Built. An app connects with the address alone, or with a token, and can show [cards](#cards-in-the-chat). Whole orders placed from MCP Inspector | `/mcp`, `app/mcp_server.py`, `app/connect.py`, `app/card.py` |
 | M4 | Genie | Built. The live link runs it with Amazon Ergo 1.0 | `/`, `app/agent/` |
