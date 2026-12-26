@@ -80,6 +80,25 @@ def test_live_chat_sse_owns_approval_and_protects_order_history():
             raise AssertionError("Approval escaped the server")
 
 
+def test_dishes_from_earlier_in_the_chat_are_read_again_for_the_same_person():
+    class Forgetful:
+        """Shows two dishes, and later types one of them itself instead of asking for the list."""
+
+        def generate(self, system, messages, tools, reserve):
+            reserve()
+            if messages[-1]["role"] != "tool":
+                return Reply(text=f"Then this one.\n1. {self.dishes[1]['name']}, ₹{self.dishes[1]['price']}")
+            self.dishes = [dish for venue in messages[-1]["result"]["restaurants"] for dish in venue["matching_dishes"]][:2]
+            return Reply(tool="show_dishes", arguments={"dish_ids": [dish["id"] for dish in self.dishes], "message": "Here."})
+
+    model = Forgetful()
+    with running_server(model) as (client, _):
+        signup(client, "list@example.org")
+        first = send(client, "dosa")
+        second = send(client, "which of them is lighter?", first[-1][1]["chat_id"])
+        assert [dish["id"] for name, value in second if name == "dishes" for dish in value["dishes"]] == [model.dishes[1]["id"]]
+
+
 def test_message_limit_and_daily_model_limit_are_separate():
     settings = Settings(chat_messages_per_minute=2, daily_model_call_limit=1)
     with running_server(ScriptedModel([Reply(text="Hello!")]), settings) as (client, _):

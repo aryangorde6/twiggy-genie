@@ -150,7 +150,7 @@ def within_pace(request: Request, uid: int | None = None) -> bool:
     return state.pace.allow(uid, state.settings.requests_per_minute)
 
 
-def keep_pace(request: Request) -> None:
+async def keep_pace(request: Request) -> None:
     """For every address under /api, before anything is looked up."""
     if not within_pace(request):
         raise HTTPException(429, BUSY, headers={"Retry-After": "60"})

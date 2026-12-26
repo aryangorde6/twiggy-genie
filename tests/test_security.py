@@ -205,8 +205,9 @@ def test_a_password_may_hold_any_character(shop):
         assert answer.status_code == 200, path
 
 
-def test_one_caller_cannot_keep_the_server_busy():
+def test_one_caller_cannot_keep_the_server_busy(monkeypatch):
     """Counted for the person, over /mcp and the API together, and for the address, whoever it says it is."""
+    monkeypatch.setattr(auth.time, "time", lambda: 1_800_000_000.0)  # Or a new minute could begin in the middle.
     options = Settings(mcp_allowed_hosts="127.0.0.1:*", requests_per_minute=20, requests_per_minute_per_address=60)
     ask = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "view_cart", "arguments": {}}}
     with running_server(settings=options) as (http, _):
@@ -222,7 +223,11 @@ def test_one_caller_cannot_keep_the_server_busy():
         assert http.post("/mcp", json=ask, headers=other).status_code == 200
         codes = [http.post("/mcp", json=ask, headers={"Authorization": "Bearer made-up"}).status_code for _ in range(60)]
         assert set(codes) == {401, 429} and codes[-1] == 429
+        assert http.get(f"/api/groups/{'x' * 22}").status_code == 429  # An address that needs no sign-in.
         assert http.get("/").status_code == 200
+    with running_server(settings=options) as (http, _):
+        assert http.post("/api/signup", json=PROFILE | {"email": "a@example.org", "password": "correct passphrase"}).status_code == 200
+        assert [http.get("/api/profile").status_code for _ in range(22)] == [200] * 20 + [429] * 2
 
 
 def test_an_app_cannot_fill_the_disk_by_registering(shop):

@@ -11,7 +11,7 @@ from app.auth import token_hash
 from app.config import Settings
 from app.db import Base, make_engine
 from app.models import ApiToken, CartItem, Message, Order, User
-from app.rows import RULES, SHARED, act_for, hold, protect
+from app.rows import RULES, SHARED, act_for, hold, new_user_id, protect
 from tests.databases import SERVER, as_the_app
 from tests.live import running_server
 from tests.test_security import Person
@@ -89,6 +89,20 @@ def test_nobody_can_write_into_somebody_elses_rows(town):
     assert seen(everything) == before
 
 
+@on_postgres
+def test_a_refused_sign_up_leaves_no_address_in_the_database_log(town):
+    """Postgres logs the detail of an error, such as the email that is already taken. With row rules it keeps that back."""
+    asha, _, sessions, everything = town
+    with everything() as db:
+        taken = db.get(User, asha)
+        copy = {column.key: getattr(taken, column.key) for column in User.__table__.columns if column.key != "id"}
+    for look, said in ((everything, True), (sessions, False)):
+        with look() as db, pytest.raises(DBAPIError) as refused:
+            db.add(User(id=new_user_id(db), **copy))
+            db.flush()
+        assert (copy["email"] in str(refused.value.orig.diag.message_detail)) == said
+
+
 def chat_of(everything, user_id: int) -> str:
     with everything() as db:
         return db.scalar(select(Message.chat_id).where(Message.user_id == user_id))
@@ -108,7 +122,7 @@ def test_a_key_shows_one_row_and_is_forgotten_with_the_transaction(town):
         assert db.scalars(select(Order)).all()
         # The same connection serves the next person. Nothing of this one may be left on it.
         same = db.scalar(text("SELECT pg_backend_pid()"))
-        db.rollback()
+        db.commit()
         assert db.scalar(text("SELECT pg_backend_pid()")) == same and not db.scalars(select(Order)).all()
 
 

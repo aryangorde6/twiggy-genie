@@ -266,6 +266,17 @@ def test_a_code_works_once_for_the_app_that_asked(live):
     assert visit.renew(tokens["refresh_token"]).json()["error"] == "invalid_grant"
 
 
+def test_a_code_and_a_refresh_token_cannot_stand_in_for_each_other(live):
+    """A renewal needs no proof of who asked. If a code passed for a refresh token, a stolen one would be enough."""
+    http, _ = live
+    visit, asha = Visit(http), person(http)
+    assert visit.renew(visit.code(asha)).json()["error"] == "invalid_grant"
+    tokens = visit.trade(visit.code(asha)).json()
+    for other in (tokens["refresh_token"], tokens["access_token"]):
+        assert visit.trade(other).json()["error"] == "invalid_grant"
+    assert visit.renew(tokens["access_token"]).json()["error"] == "invalid_grant"
+
+
 def test_the_same_code_at_the_same_moment_is_not_worth_two_connections(live):
     http, _ = live
     visit = Visit(http)

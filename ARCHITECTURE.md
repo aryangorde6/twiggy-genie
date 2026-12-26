@@ -323,7 +323,7 @@ The web page follows an order over server-sent events. Each connection starts wi
 - **`/mcp`** accepts only bearer tokens, checks the Host header, and removes the credentials before passing the request on.
 - **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input. `/docs` is the one page that loads files from elsewhere: two, of an exact version, and the browser refuses them if a single byte changes.
 - **A group's link** is 16 random bytes and works for twelve hours. A friend's cookie holds 32 more, stored as a hash. The link can't show an address, a budget or an allergy.
-- **Rate limits** cover sign-up, login, codes, test tokens, connecting an app, group orders, chat and order tracking. On top of that, `/mcp` and the API take 300 requests a minute from one shopper and 1,800 from one network address. These two are counted in memory, because a database row for every tool call would cost more than the call.
+- **Rate limits** cover sign-up, login, codes, test tokens, connecting an app, group orders, chat and order tracking. On top of that, `/mcp` and the API take 600 requests a minute from one shopper and 1,800 from one network address. These two are counted in memory, because a database row for every tool call would cost more than the call.
 - **Inputs** are size-limited and typed. Unknown fields are refused.
 - **The logs** hold no search, message, email, password, token, link or bill id.
 - **What there is nothing of:** no file uploads, no webhooks coming in, no JSON web tokens (tokens are random and looked up), no source maps, because there is no build step, and no request to an address that a visitor gave us.
