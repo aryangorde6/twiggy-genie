@@ -43,6 +43,12 @@ def is_yes(text: str) -> bool:
     return bool(_PLAIN_YES.fullmatch(said)) and not _NOT_A_YES.search(said) and not is_no(text)
 
 
+def is_unsure(text: str) -> bool:
+    """Yes words that don't add up to a yes, such as "haan ya na" or "ha ha". The bill is shown again."""
+    said = _plain(text)
+    return bool(_PLAIN_YES.fullmatch(said) and _NOT_A_YES.search(said)) and not is_no(text)
+
+
 _NOT_NOW = (r"no+|nope|nah|na|nahi+|nhi|nahin|cancel|cancel (?:it|this|that)|stop|wait|hold on|hang on|ruko?|ruk ja(?:o)?|"
             r"not (?:now|yet|this|that|today)|never ?mind|leave it|forget it|rehne do|mat (?:karo|karna|bhejo)|"
             r"(?:do not|don ?t|dont) (?:order|place|confirm|do|send)(?: (?:it|this|that|anything|the order|yet|now))*|"

@@ -491,7 +491,7 @@ class Genie(Shortcuts):
             if policy.is_yes(self.turn.message):
                 yield from self._approve()
                 return
-            if policy.is_weak_yes(self.turn.message):
+            if policy.is_weak_yes(self.turn.message) or policy.is_unsure(self.turn.message):
                 lead = "Pakka karne ke liye: " if self.hindi else "Just to be sure. "
                 yield from self.show_preview((yield from self.tool("preview_order")), lead=lead)
                 return

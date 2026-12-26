@@ -4,10 +4,14 @@ import pytest
 
 from app.hindi import to_latin
 from app.agent import policy
+from app.services.cart import add_to_cart
+from app.agent.llm import ScriptedModel
 from app.agent.preferences import exclusions, mentions_allergies
 from app.guardrails import normalize_allergens, unknown_allergens
 from app.services.phrases import parse
 from app.services.search import search_restaurants
+from tests.test_transactions import sessions as sessions
+from tests.test_genie import data, run
 
 
 def shown(db, user, query, **filters):
@@ -218,3 +222,12 @@ def test_there_is_one_question_under_a_bill():
     assert policy.beside_the_bill("There is no raita here. Would you like a Medu Vada instead?") == "There is no raita here."
     assert policy.beside_the_bill("No raita here, would you like a vada instead?") == "No raita here."
     assert policy.beside_the_bill("I left out the raita.") == "I left out the raita."
+
+
+@pytest.mark.parametrize("said", ["ha ha", "haan ya na", "confirm karo ya na", "na, do it"])
+def test_an_unclear_yes_gets_the_bill_again(sessions, said):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    cid, _ = run(sessions, ScriptedModel([]), "show my bill")
+    _, events = run(sessions, ScriptedModel([]), said, cid)
+    assert data(events, "preview") and not data(events, "order_status")
