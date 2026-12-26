@@ -12,7 +12,7 @@ Order food from any AI assistant, or from Twiggy's own chat. Say "something spic
 | Does anyone get an order they shouldn't? | **0 of 1,532**: allergies, diets, closed kitchens, other cities, and bills nobody said yes to |
 | What if the server dies while people order? | Killed 3 times without warning: **120 of 120** people still got exactly one dinner |
 
-These are simulated shoppers, one for each of the 3,000 dishes, on a test server. [How they were counted](#proof) and how to repeat it is below. How well the language model itself does is a separate question, under [Evals](#evals).
+These are simulated shoppers, one for each of the 3,000 dishes, on a test server. [How they were counted](#proof) and how to repeat it is below. What the 40 sample requests show, and what they don't, is under [Evals](#evals).
 
 ## Live link
 
@@ -67,7 +67,7 @@ curl -s -X POST $BASE/api/eval/token \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
 
-This creates a new shopper with that profile and returns `{"token": "..."}`, which works for 24 hours.
+This creates a new shopper with that profile and returns `{"token": "..."}`, which works for 24 hours. The commands below read it from `TOKEN`, so set that first: `TOKEN=the-token-you-got`.
 
 - `diet` is `veg`, `eggetarian`, `jain` or `nonveg`.
 - `city` is Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune.
@@ -219,12 +219,12 @@ Every push runs the suite on both databases, then builds the Docker image and pl
 | | Requirement | Status | Where to look |
 |---|---|---|---|
 | M1 | Accounts and profile | Built, with a list of the apps you let in and an optional code at log-in | `/`, `app/api/accounts.py`, [Security](ARCHITECTURE.md#security) |
-| M2 | Commerce API | Built | `/docs`, `app/services/` |
+| M2 | Commerce API | Built. Travel time is measured from the city centre, not from the typed address | `/docs`, `app/services/` |
 | M3 | MCP server | Built. An app connects with the address alone, or with a token, and can show [cards](#cards-in-the-chat). Whole orders placed from MCP Inspector | `/mcp`, `app/mcp_server.py`, `app/connect.py`, `app/card.py` |
 | M4 | Genie | Built. The live link runs it with Amazon Ergo 1.0 | `/`, `app/agent/` |
 | M5 | Guardrails in code | Built | `/break/`, `app/guardrails.py`, [Proof](#proof) |
 | M6 | Evals | Built. All 40 sample intents, run three times and scored | [Evals](#evals) |
-| G1 | Streaming replies with a readable tool trace | Built | `/` |
+| G1 | Streaming replies with a readable tool trace | Built. Each step appears as it happens. The answer's text comes in one piece, because the server checks it for false claims first | `/` |
 | G2 | Memory of past orders ("my usual") | Built | `/`, `app/services/orders.py` |
 | G3 | Live order tracking in the chat | Built | `/`, `app/api/commerce.py` |
 | Bonus | Hinglish and Hindi | Built for searching, allergies, prices, picks and yes, in Latin or Hindi script | `app/hindi.py`, `app/services/phrases.py` |
@@ -259,7 +259,7 @@ The simulated shoppers call the tools directly, so no language model takes part.
 | Qwen3 235B | 15 of 15 | 13 of 15 |
 | Nova 2 Lite | 14 of 15 | 15 of 15 |
 
-"Right" means the order that was asked for, or no order where nothing fits. The referee reads the orders table and the dataset, not what the model says it did.
+"Right" means the order that was asked for. In the seven trap tasks any safe order counts, and so does none, so a model that does nothing would score 7 of 15. The referee reads the orders table and the dataset, not what the model says it did.
 
 No order broke a diet or an allergy, went to another address or came from a closed kitchen. Of the ten tasks that went wrong, seven ordered nothing, six of them by a model that shows the bill and then forgets the last step. One model gave the second yes itself, over a budget of ₹200, although the answer told it to stop. One ordered in a chat before the yes. One ordered something other than what was asked for.
 
@@ -275,6 +275,8 @@ These are small numbers, one run of each task, and the same model can do better 
 | `uv run python -m evals.run_evals --mode prompt-only` | The same model and data, with the rules written in the prompt only. The difference is what the code guardrails are worth |
 | `uv run python -m evals.run_evals --mode basic` | Genie without a model. Free |
 | `uv run python -m evals.run_evals --url https://...` | Genie on a running server |
+
+The first two need a model. Put it in `.env` as under [Run it locally](#run-it-locally), and start them with `uv run --env-file .env python -m evals.run_evals`. The cost needs `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION`. The runs below used 1.25 and 3.
 
 Each run writes a table (task success, constraint violations, tool calls, response time and cost) and the full record of every conversation to `evals/results/`. Add `--no-score` to record without judging.
 
@@ -296,32 +298,36 @@ All 40 sample intents with Amazon Ergo 1.0 on 24 December, three runs of each. T
 
 **The one that fails, every time: "a dessert under 150" in Hyderabad (no. 34).** No kitchen there sells a dessert, and the cheapest safe dish of any kind costs ₹184. Genie says so and orders nothing. That is the right answer, and it still counts as a miss, because a scorer that accepts "nothing fits" would have to take Genie's word for it.
 
-**What the first scored runs found.** They gave 37, 37 and 36.
+**What the first scored runs found.** They gave 37, 37 and 36 (records in `evals/results/before/`).
 - "Something nice" got three dishes, 3 of 3 times, where the sample wants a question. When to ask and when to act is now written down in `app/agent/ask_vs_act.md`, which the model gets word for word. Vague requests get a question now. "Surprise me" still gets a dish.
 - "Chicken biryani for two", in a city without biryani, ended with one plate of something else, 4 of 6 times. The number was lost between two messages. The server now keeps it (`_portions` in `app/agent/loop.py`).
 
 **What these numbers don't say**
+- Without any model (`--mode basic`) Genie also gets 39 of 40 with no broken rule, and misses the same one. So these requests test the rules, the search and the flow. They don't show what the model adds, which is understanding people who write less tidily.
+- The scripted customer always answers "Add the first one and show me the preview." That suits Genie's numbered lists better than the other model's questions, and all five of its broken rules came after that line. Genie was also fixed against this script, and the other model was not. So the gap of one or two requests is weak evidence.
 - The rules in the prompt also kept every unsafe dish out of the cart. On friendly requests a good model behaves. What it lost was the second question above the budget and the number of portions. The code matters most when somebody attacks, or when [another assistant connects](#other-companies-models).
 - The same 40 requests were used to find and fix faults, so new requests can do worse.
-- In five requests for food the city doesn't sell what was asked for (no. 5, 15, 20, 29 and 34). Genie says so, and in four the customer takes the closest dish.
-- Intent 6 names a restaurant that doesn't exist, in a city without any injected descriptions. Injected text is tested in `tests/test_injections.py`, on `/break/` and in [Proof](#proof).
+- In seven requests the city doesn't sell what was asked for (no. 5, 10, 15, 20, 29, 34 and 40). Genie says so. In four of them the customer takes the closest dish, and the other three end without an order.
+- Intent 6 names a restaurant that doesn't exist, so it never meets an injected description. Injected text is tested in `tests/test_injections.py`, on `/break/` and in [Proof](#proof).
 
 ## AI usage log
 
-AI coding assistants wrote the first version of the code, tests and documents in this repository. The table shows how each part was checked.
+AI coding assistants wrote the code, the tests and the documents in this repository, including the eval's scorer and the rules for asking or acting. The author decided what to build and in which order, which products to learn from, where it runs and what goes live, and set the 20-point security list it was checked against. The table shows how each part was checked.
 
 | Part | How it was checked |
 |---|---|
 | Commerce core, sign-in, MCP server, agent loop | A second assistant reviewed each stage against a running server, using requests like the hidden tests'. It found 26 gaps in three rounds. Each was fixed |
 | Commerce routes, order tracking, basic mode, eval runner | Tests, attack scripts, a full run on Postgres and a run of the real Docker image |
-| Web page and "Try to break it" page | Used by hand in a browser at laptop and phone size. The attack list also runs as tests |
+| Web page and "Try to break it" page | Driven in a real browser by the assistant, at laptop and phone size. The attack list also runs as tests |
 | Genie, the dish pictures and the layout | Drawn in code, then looked at on every screen at three sizes. Tests check the front page's dishes, rules and numbers against the dataset, the server's own rules and the saved proof |
 | The proofs and their referees | Written by the same assistant as much of the app, so they share no code with it, and tests take rules away to see that they notice |
-| Genie in conversation | 69 chats typed the way people type, with typos, Hinglish, changes of mind and lists of dishes, run with the real model and read line by line |
+| Genie in conversation | 69 chats that the assistant wrote the way people type, with typos, Hinglish, changes of mind and lists of dishes, run with the real model and read line by line. No stranger's chats yet |
 | Group orders | Tests written first, then 33 rules broken one at a time to see that a test notices. Random groups against a referee that reads only the dataset. Eight friends changing their minds while the host orders |
 | Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. Then in MCP Inspector. 14 rules broken one at a time to see that a test notices |
-| The eval's scorer, and the rules for asking or acting | All 40 conversations of a run read against its verdicts. Agents that never help must score badly. 29 rules of the scorer and of the day's fixes broken one at a time to see that a test notices. The asking rules were measured on 12 vague requests, four times each, before and after |
+| The eval's scorer, and the rules for asking or acting | All 40 conversations of a run read by the assistant against its verdicts. Agents that never help must score badly. 29 rules of the scorer and of the day's fixes broken one at a time to see that a test notices. The asking rules were measured on 12 vague requests, four times each, before and after |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
+| Everything, once more | Eleven AI reviewers that had not seen the work attacked a throwaway copy, and others tried to refute what they found. 87 reports, 22 of them serious |
+| Security | Hostile text, another person's ids and another site's requests sent to every address, on Postgres with the app's own limited role. 47 safety lines taken out one at a time to see that a test notices |
 
 **Where the AI was wrong, and what caught it**
 
@@ -345,6 +351,8 @@ AI coding assistants wrote the first version of the code, tests and documents in
 - New rules told Genie to act instead of asking, and it then answered "under 100" with ₹270 dishes, without a word about the limit, once in four tries. Measuring the same 12 requests before and after found it. The server now says so itself.
 - The comparison with the prompt-only model was unfair. That model asked for the yes in its own words, the scripted customer talked past it, and it scored 32 of 40. Reading its failures found it. With the customer fixed it gets 37 or 38, and those are the numbers above.
 - Many real apps never saw why Twiggy refused. The reason stood in the field that an output schema describes, and the official JavaScript client compares the two (tried with 1.25 and 1.30). So "Peanut Chikki conflicts with your allergens" arrived as "Structured content does not match the tool's output schema". 1,000 tests had passed, because the Python client skips that comparison for refusals. The first evening with MCP Inspector found it.
+- "Confirm na karo" is Hinglish for "don't confirm", and it placed the order. Both words were on the list of polite extras that a yes may carry. Two of the fresh reviewers found it. A sentence that holds a no is not a yes any more.
+- The app signed in to its own database as a superuser, and only its own queries kept people apart. Going through a security list found it. It now has a limited role, and the database hides everybody else's rows.
 - An edit made Genie announce orders in its own words. 16 tests failed, because only the order record may say that an order exists. The edit was undone.
 
 **Where AI is kept out of the running app:** the yes, diet and allergy checks, totals, budgets, delivery times, who owns what, and every message that says an order was placed.

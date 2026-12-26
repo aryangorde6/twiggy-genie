@@ -37,7 +37,7 @@ flowchart LR
     services --> db[("Postgres<br/>or SQLite")]
 ```
 
-- **The tool registry** (`app/tools.py`) holds each tool once: its input schema, its output schema and the function that does the work. Every search, cart change and order goes through its `call_tool`, whether it came from `/mcp`, Genie or the REST routes, so a rule can't hold in one place and be missing in another.
+- **The tool registry** (`app/tools.py`) holds each tool once: its input schema, its output schema and the function that does the work. Every search, cart change and order goes through its `call_tool`, whether it came from `/mcp`, Genie or the REST routes, so a rule can't hold in one place and be missing in another. The one exception is a friend's pick in a group order (`app/services/group.py`). It uses the same rule functions, and the bill and the order check it again.
 - **The services** (`app/services/`) do the work inside one database transaction per call.
 - **The guardrails** (`app/guardrails.py`) are plain functions on plain values. They don't touch the database, the network or the model, so each rule can be tested on its own.
 - **Genie** (`app/agent/`) is a loop. It asks the model for one step, runs that step, and shows the result to the model again, at most twelve tool calls per message. Plain requests never reach the model: `shortcuts.py` answers those.
@@ -82,10 +82,10 @@ A prompt can ask a model to wait for a yes. It can't make sure of it: a hidden i
 | was sent at all | `CONFIRMATION_REQUIRED` |
 | exists and belongs to this shopper | `CONFIRMATION_INVALID` |
 | has not been used | `CONFIRMATION_USED` |
-| is less than five minutes old | `CONFIRMATION_EXPIRED` |
+| has not expired, five minutes after the bill or after an assistant last asked for the link to it | `CONFIRMATION_EXPIRED` |
 | matches the cart as it is now | `CART_CHANGED` |
 
-Diet, allergies, city and closed restaurants are checked again at the same moment. The shopper's row is locked first, and using the id, creating the order and emptying the cart happen in one transaction. In a test where twelve requests raced to use the same id, one order was placed.
+Diet, allergies, city and closed restaurants are checked again at the same moment. The shopper's row is locked first, and using the id, creating the order and emptying the cart happen in one transaction. In a test where two requests race to use the same id, one order is placed (`test_racing_requests_place_once`).
 
 **A lost answer is not a second dinner.** The order can be saved and the answer never arrive: the phone drops, or the server dies. Sending the same id again is always safe. It is still refused, but the refusal names the order the first yes placed, so nobody has to guess whether to order again. `proof/crash.py` kills the server while people order and counts what each of them got.
 
@@ -121,7 +121,7 @@ sequenceDiagram
 - **An id that couldn't order anything is refused first**, so nobody is asked about a dead bill.
 - **Nothing is kept between the two calls.** The same id is checked again from the start, so any server instance can finish it.
 
-**Many apps can't show such a question.** For them `place_order` answers `waiting_for_yes` with a link to Twiggy's own page. The shopper opens it in their browser, sees the bill and presses yes. The page uses the shopper's own log-in, which the assistant doesn't have, so knowing the link is worth nothing to it. Once they have pressed yes, the same call returns the order it led to, so the assistant can say so and can't order twice.
+**Many apps can't show such a question.** For them `place_order` answers `waiting_for_yes` with a link to Twiggy's own page. The shopper opens it in their browser, sees the bill and presses yes. The page uses the shopper's own log-in, which the assistant doesn't have, so knowing the link is worth nothing to it. The five minutes start again each time the app asks, because that is when the shopper gets the link. Once they have pressed yes, the same call returns the order it led to, so the assistant can say so and can't order twice.
 
 The bill's id stands after the `#` in the link. Browsers don't send that part when they open a page. The page itself then asks for the bill by its id, and the server's access log leaves the id out (`SecretsStayOut` in `app/api/headers.py`).
 
@@ -187,7 +187,7 @@ flowchart LR
 - **The bill closes the list.** Otherwise a friend could add a dish between the bill and the yes. A changed cart would make the bill worthless anyway, but then the host would read a new bill every few seconds. Opening the list again is the host's choice.
 - **Everything about one group waits for one lock**, the host's row, which every cart change already used. In a test eight friends keep changing their picks while the host reviews and orders. The order always equals the bill, and later picks are refused.
 - **A friend is not an account.** The link lets someone in, and a cookie then shows that it is them again. The cookie is sent only to this one link's addresses, so it opens nothing else.
-- **Names are checked**, because they end up on the bill, and the host's assistant reads the bill. Letters, at most three words, and nothing that reads like an instruction. Even a name that slips through can't order anything.
+- **Names are checked**, because they end up on the bill, and the host's assistant reads the bill. At most three words and 24 letters, and obvious commands are refused. That filter can be fooled, so it is not what keeps the order safe: whatever a name says, only the host's yes orders.
 - **The kitchen's order has one line per dish.** Who gets which one stays in the group's own tables and is shown beside the order.
 - **Friends' picks don't count towards "my usual".**
 
@@ -197,7 +197,7 @@ The host's cart and the friends' pages ask the server for news every four second
 
 Genie works down this list. Only the last line involves the model.
 
-1. **A yes to the bill it just showed** places the order, and that ends the turn. "yes", "yesss", "ok, place it" and "haan" count. "ok", "sure" and a thumbs-up alone show the bill again, because they are easy to say without meaning to spend money.
+1. **A yes to the bill it just showed** places the order, and that ends the turn. "yes", "yesss", "ok, place it", "haan" and "theek hai" count. "ok", "sure" and a thumbs-up alone show the bill again, because they are easy to say without meaning to spend money.
 2. **A no to that bill** ("no wait, don't order") puts it away. Nothing is ordered and the cart stays. "No, I want Chinese" goes on, so it is a request.
 3. **A yes to "shall I empty your cart?"** One order comes from one restaurant. When a pick comes from another one, Genie names what would be lost and waits. Neither the server nor the model throws a cart away for that by itself.
 4. **A stated allergy** ("I'm allergic to peanuts") is saved to the profile, Genie says so, and the rest of the message is then handled with that allergy in force. "No paneer" only applies to this chat. A question saves nothing.
@@ -294,6 +294,8 @@ erDiagram
 
 Nothing runs in the background. The stage is worked out from the clock whenever someone looks, so an order moves on correctly even if the server was asleep in between. Only placing and cancelling are written down. An order can be cancelled until the kitchen starts on it.
 
+The live link is a demonstration, and nobody trying it has forty minutes. There the first two minutes are real, so there is time to cancel, and the rest goes 12 times faster (`KITCHEN_SPEED`). The order card says so.
+
 **Delivery time = the slowest dish's preparation time + travel.** Travel is the straight-line distance at 20 km/h plus five minutes, rounded up.
 
 The web page follows an order over server-sent events. Each connection starts with the current stage, so nothing is missed when the browser reconnects.
@@ -303,7 +305,8 @@ The web page follows an order over server-sent events. Each connection starts wi
 | What happens | What the shopper sees |
 |---|---|
 | One region is too busy for the model | The same model answers from the next region. Nobody notices |
-| The model is down, slow or out of quota everywhere | Genie says so and carries on in **basic mode**: the same search, guardrails, bill and yes, without the model |
+| The model is down, slow or out of quota everywhere | Genie says so and carries on in **basic mode**: the same search, guardrails, bill and yes, without the model. When it hangs, the first person waits up to 45 seconds, and for the next half minute nobody else does |
+| The app itself hangs | The server notices within a minute, and restarts it within five |
 | One visitor sends a lot of messages | They reach their own daily limit and get basic mode. Everyone else is unaffected |
 | The server dies, or the signal drops, right after a yes | Nothing is half done: the order, the used id and the empty cart are saved together or not at all. The same yes sent again either places the order or names the one it already placed |
 | The browser tab closes in the middle of an answer | The server still finishes that turn, so the chat isn't stuck |
@@ -348,7 +351,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 | Voice uses the browser's own speech tools | No sound reaches the server, no extra service or cost | Quality depends on the browser, and one that can't listen gets no button. In Chrome the sound goes to Google |
 | A strict yes ("ok" isn't one) | No order by accident | Some people have to confirm twice |
 | A test token can finish an order with nobody there | Scripts and automated tests can complete a task | A hasty model with a test token can order before the yes. On a person's account it can't |
-| A second yes over budget, not only above ₹2,000 | Budget traps fail even for an outside assistant that never read the budget | One more step for people who overspend on purpose |
+| A second yes over budget, not only above ₹2,000 | An assistant that never read the budget is stopped once and told why. On a person's account only the person can go on | One more step for people who overspend on purpose. With a test token a model could ignore the stop |
 | The order stage is computed from the clock | No worker to run or restart, and it survives the server sleeping | It is a simulation. A real kitchen would send events |
 | `/mcp` keeps no session | Any server instance can answer any request | The server can't push updates to an outside assistant, which has to call `track_order`. A card does that every 30 seconds |
 | One lock per shopper for every change | No double orders and no lost cart edits | One person's simultaneous changes wait for each other |
