@@ -3,25 +3,51 @@
 Search queries and chat messages share this, so "no peanuts" means the same in both.
 """
 
+import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
-from app.guardrails import KNOWN_ALLERGENS, normalize_allergens, only_allergens, words
+from app.guardrails import KNOWN_ALLERGENS, SYNONYMS, normalize_allergens, only_allergens, words
 
+# The menu's own words, from the file that fills the database, so the two can't drift apart.
+_DATA = Path(__file__).resolve().parents[2] / "data"
+DISH_NAMES = frozenset(tuple(words(dish["name"].partition(" (")[0]))
+                       for dish in json.loads((_DATA / "dishes.json").read_text(encoding="utf-8")))
 # "No paneer" is about the dish. Paneer always shows in a dish name, so it does not rule out dairy.
 DISH_FOODS = frozenset({"paneer"})
+_MEAT = frozenset({"meat", "nonveg", "non veg", "nonvegetarian", "non vegetarian", "maans", "gosht"})
 
 _LEAVE_OUT = re.compile(
     r"\b(?:without|bina|avoid(?:ing)?|skip|excluding|except|minus|hold the|leave out|"
-    r"nothing with|anything but|other than|allergic to|allerg(?:y|ies) to|"
+    r"nothing with|anything but|other than|(?:allergic|intolerant|sensitive|allergic reactions?) (?:to|from)|"
+    r"(?:allerg(?:y|ies)|intolerance) (?:to|of)|"
     r"(?:don't|dont|do not) (?:want|add|include|put|like|eat|give me)|"
     r"(?:can't|cant|cannot|can not) (?:eat|have|take))\b"
 )
-# Hindi names the food first: "mungfali ke bina", "doodh se allergy hai". Both mean "mungfali nahi".
+_FOODS = "|".join(re.escape(food) for food in sorted(
+    {*SYNONYMS, *(word for name in DISH_NAMES for word in name), "chinese", "dessert", "seafood", "meat"},
+    key=len, reverse=True))
+# "But not peanut" rules it out. "Not sure" and "not that one" say nothing about food, so a food has to follow.
+_NOT_FOOD = re.compile(rf"(?<!why )\bnot(?: any| with| containing| having?)?(?: an?| the)? (?=(?:{_FOODS})(?:e?s)?\b)")
+# Hindi names the food first: "mungfali ke bina", "doodh se allergy hai". Both mean "mungfali nahi", and
+# so does "a peanut allergy" in English.
 _NOT_THAT = re.compile(
     r"\bke (?:bina|bagair|bagher|alava|alawa|siva|sivay)\b|"
-    r"\bse (?:\w+ )?(?:allergy|allergic|allergies|problem|dikkat)(?: hai| hun| hoon)?\b(?! (?:nahi|nhi)\b)")
-_NO_ALLERGY = re.compile(r"\b(?:koi |[\w-]+ se )?(?:allergy|allergic) (?:nahi|nhi)(?: hai| hun| hoon)?\b")
+    r"\bse (?:\w+ )?(?:allergy|allergic|allergies|problem|dikkat)(?: hai| hun| hoon)?\b(?! (?:nahi|nhi)\b)|"
+    r"\b(?:allerg(?:y|ies|ic)|intoleran(?:t|ces?))\b(?! ?(?:to|of|nahi|nhi|free|friendly|safe|reactions?)\b)")
+_NO_ALLERGY = re.compile(
+    r"\b(?:koi |[\w-]+ se )?(?:allergy|allergic) (?:nahi|nhi)(?: hai| hun| hoon)?(?: [\w-]+ se)?\b|"
+    r"\b(?:no|not|never|without|don't|dont|do not)(?: (?:have|any|known|food|other|got|an?))*(?: [\w-]+)? "
+    r"(?:allerg(?:y|ies|ic|ens?)|intoleran(?:t|ces?))\b(?! (?:to|of)\b)|"
+    r"\bnot (?:\w+ )?(?:allergic|intolerant|sensitive) to (?!any|no)[\w-]+")
+# "Allergy hai mungfali se", as people say it aloud, "allergies: peanuts" and "an allergy, peanuts". After
+# "a nut allergy," comes what they want instead.
+ALLERGY_FIRST = re.compile(r"\ballerg(?:y|ic) (?!nahi|nhi)(?:hai |hun |hoon |hu )?(?:mujhe |mujhko )?((?:[\w-]+ ){0,2}[\w-]+) se\b")
+_ALLERGY_LIST = re.compile(rf"\b(?:an allergy,|allerg(?:y|ies|ens?) ?(?::|are|is|-)) ?(?=(?:{_FOODS})(?:e?s)?\b)")
+MISSPELT = re.compile(r"\ball?[ea]r?[gj]{1,2}(?=[iy])")
+# "Paneer pasand nahi", I don't like paneer.
+_DISLIKED = re.compile(r"\b(?:pasand|suit) (?=(?:nahi|nhi|nahin)\b)")
 # "Doodh wali cheez" is anything with milk in it.
 _THING_WITH = re.compile(r"\bwa*l[aei] (?:cheez\w*|chiz\w*|dish|khana|item)\b")
 # "No wait, paneer" and "no thanks" say no to the conversation, not to a food.
@@ -34,17 +60,28 @@ _RESUME = frozenset("""
 """.split())
 _JOINERS = frozenset({"and", "or", "aur", "ya", "nor", "&"})
 
-_MINUTES = r"\s*(?:minutes?|mins?)\b"
+_MINUTES = r"[\s-]*(?:minutes?|mins?)\b"
 _ETA = (
-    re.compile(r"\b(?:in|within|under|below|less than|at most|max(?:imum)?)\s+(\d{1,3})" + _MINUTES),
-    re.compile(r"\b(\d{1,3})" + _MINUTES + r"\s*(?:mein|me|max|tak|ke andar|or less)\b"),
+    re.compile(r"\b(?:in|within|under|below|less than|at most|max(?:imum)?|by)\s+(?:the )?(?:(?:next|about|around|under) )?"
+               r"(\d{1,3})" + _MINUTES),
+    re.compile(r"\b(\d{1,3})" + _MINUTES + r"\s*(?:mein|me|max(?:imum)?|tak|ke andar|or (?:less|under|faster|sooner)|delivery)\b"),
 )
 _MONEY = r"(?:₹|rs\.?|inr|rupees)?\s*"
+_RUPEES = r"\s*(?:rs\b\.?|rupees?|rupaye|rupay|bucks)?\s*"
 _PRICE = (
-    re.compile(r"\b(?:under|below|less than|within|up ?to|max(?:imum)?|at most|no more than|"
-               r"not more than|budget(?: is| of)?)\s*" + _MONEY + r"(\d{2,6})(?!\d|" + _MINUTES + ")"),
-    re.compile(_MONEY + r"\b(\d{2,6})\s*(?:rs|rupees|rupaye|rupay)?\s*"
-               r"(?:se kam|ke (?:andar|neeche|niche|under)|tak|or less|max)\b"),
+    re.compile(r"(?:\b(?:under|below|(?:less|lower|cheaper) than|within|up ?to|max(?:imum)?(?: of)?|at most|no more than|"
+               r"budget(?: is| of|:)?(?: (?:only|just|around|about))?|"
+               r"(?:not|never|don't|dont|shouldn't|can't|cant|cannot) (?:\w+ ){0,3}?(?:more than|above|over|exceed(?:ing)?)|"
+               rf"between {_MONEY}\d{{2,6}}{_RUPEES}(?:and|to|-))|<=?)\s*" + _MONEY + r"(\d{2,6})(?!\d|" + _MINUTES + ")"),
+    re.compile(_MONEY + r"\b(\d{2,6})" + _RUPEES +
+               r"(?:se kam|ke (?:andar|neeche|niche|under)|tak|or (?:less|under|below)|max(?:imum)?|budget|limit)\b"),
+    re.compile(r"\bfor (?:₹|rs\.?|inr)\s*(\d{2,6})(?!\d)"),
+    re.compile(r"\bfor (\d{2,6})\s*(?:rs|rupees?|rupaye|bucks)\b"),
+)
+_AT_LEAST = r"(?:of |is |at |with )*(?:above |over |at least |more than |minimum |min |>=? ?)?"
+_RATING = (
+    re.compile(r"\brat(?:ed|ings?) " + _AT_LEAST + r"([3-5](?:\.\d)?)(?![\d.]*\d)(?: ?\+| or (?:more|above|higher|better)| and (?:above|up))?"),
+    re.compile(r"\b" + _AT_LEAST + r"([3-5](?:\.\d)?) ?\+? ?(?:stars?|rat(?:ed|ings?))\b(?: (?:or|and) (?:more|above|higher|up|better))?"),
 )
 # Speech arrives as "three hundred" or "teen sau" as often as "300".
 _ONES = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -62,6 +99,7 @@ class Phrases:
     left_out: frozenset[str]
     max_price: int | None
     max_eta: int | None
+    min_rating: float | None = None
 
 
 def _number(spoken: re.Match) -> str:
@@ -69,10 +107,10 @@ def _number(spoken: re.Match) -> str:
     return str(int(ones * _HUNDREDS[spoken["unit"]] + _TENS.get(spoken["tens"], 0)))
 
 
-def _limit(patterns, text: str) -> tuple[int | None, str]:
+def _limit(patterns, text: str, kind: type = int) -> tuple[int | float | None, str]:
     found = []
     for pattern in patterns:
-        found += [int(value) for value in pattern.findall(text)]
+        found += [kind(value) for value in pattern.findall(text)]
         text = pattern.sub(" ", text)
     return min(found, default=None), text
 
@@ -82,6 +120,8 @@ def foods(phrase: str) -> set[str]:
     phrase = " ".join(words(phrase))
     if phrase in DISH_FOODS:
         return {phrase}
+    if phrase in _MEAT:
+        return {"meat"}
     known = {name for name in normalize_allergens([phrase]) if name in KNOWN_ALLERGENS | {"fish"}}
     return known or ({phrase} if phrase else set())
 
@@ -111,10 +151,12 @@ def parse(text: str) -> Phrases:
     text = _SPOKEN.sub(_number, text)
     text = re.sub(r"\b(?:in |within )?half an hour\b|\baadhe ghante (?:mein|me|tak|ke andar)\b", " in 30 minutes ", text)
     text = re.sub(r"\b(?:in|within) (?:an|one|1) hour\b|\bek ghante (?:mein|me|tak|ke andar)\b", " in 60 minutes ", text)
-    text = _NOT_THAT.sub(" nahi ", _NO_ALLERGY.sub(" ; ", _THING_WITH.sub(" ", text)))
+    text = _DISLIKED.sub("", _NO_ALLERGY.sub(" ; ", _THING_WITH.sub(" ", MISSPELT.sub("allerg", text))))
+    text = _NOT_THAT.sub(" nahi ", _ALLERGY_LIST.sub(" no ", ALLERGY_FIRST.sub(r" \1 nahi ", text)))
     max_eta, text = _limit(_ETA, text)
     max_price, text = _limit(_PRICE, text)
-    text = _LEAVE_OUT.sub(" no ", _JUST_NO.sub(" ; ", text))
+    min_rating, text = _limit(_RATING, text, float)
+    text = _NOT_FOOD.sub(" no ", _LEAVE_OUT.sub(" no ", _JUST_NO.sub(" ; ", text)))
     text = re.sub(r"[-\s]+free\b", " free", text)
 
     kept, left_out, phrase = [], set(), []
@@ -154,4 +196,4 @@ def parse(text: str) -> Phrases:
         else:
             phrase.append(token)
     close()
-    return Phrases(" ".join(kept), frozenset(left_out), max_price, max_eta)
+    return Phrases(" ".join(kept), frozenset(left_out), max_price, max_eta, min_rating)

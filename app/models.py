@@ -137,6 +137,12 @@ class Dish(Base):
     prep_minutes: Mapped[int]
     rating: Mapped[float]
 
+    @property
+    def tags(self) -> list[str]:
+        """Everything the menu says is in it. "Meat" is no allergen, but people leave it out too."""
+        return [*self.allergens, *(["meat"] if self.veg_type == "nonveg" else []),
+                *([] if self.jain_friendly else ["non-Jain food"])]
+
 
 class Cart(Base):
     __tablename__ = "carts"

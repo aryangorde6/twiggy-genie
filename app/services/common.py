@@ -75,9 +75,13 @@ def rule_conflicts(person: User | GroupFriend, dish: Dish) -> list[str]:
     )
 
 
+# What a saved diet already rules out, so a chat need not repeat it.
+COVERED = {"veg": {"meat", "egg"}, "eggetarian": {"meat"}, "jain": {"meat", "egg", "non-Jain food"}}
+
+
 def unsafe_reasons(user: User | GroupFriend, dish: Dish) -> list[str]:
     reasons = rule_conflicts(user, dish)
-    if avoided(chat_exclusions(object_session(user)), dish.allergens, dish.name):
+    if avoided(chat_exclusions(object_session(user)), dish.tags, dish.name):
         reasons.append("AVOIDED_IN_CHAT")
     return reasons
 
@@ -87,7 +91,7 @@ def refusal_message(user: User | GroupFriend, dish: Dish, code: str) -> str:
         conflicts = allergen_conflicts(user.allergens, dish.allergens, dish.name)
         return f"{dish.name} conflicts with your allergens: {', '.join(conflicts)}."
     if code == "AVOIDED_IN_CHAT":
-        foods = avoided(chat_exclusions(object_session(user)), dish.allergens, dish.name)
+        foods = avoided(chat_exclusions(object_session(user)), dish.tags, dish.name)
         names = " and ".join(food.replace("_", " ") for food in foods)
         return (f"{dish.name} has {names}, which you asked to leave out of this chat. "
                 f'Say "{names} is fine" to allow it again.')

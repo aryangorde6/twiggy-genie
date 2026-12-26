@@ -185,6 +185,14 @@ mughlai: मुगलई मुग़लई
 indian: इंडियन
 south: साउथ
 north: नॉर्थ
+mumbai: मुंबई मुम्बई
+delhi: दिल्ली
+pune: पुणे
+chennai: चेन्नई
+hyderabad: हैदराबाद
+bengaluru: बेंगलुरु बेंगलूरु बैंगलोर
+chaas: छाछ
+pasand: पसंद पसन्द
 """
 _CONSONANTS = dict(zip("कखगघचछजझटठडढणतथदधनपफबभमयरलळवशषसहङञ", (
     "k kh g gh ch chh j jh t th d dh n t th d dh n p f b bh m y r l l v sh sh s h n n").split()))

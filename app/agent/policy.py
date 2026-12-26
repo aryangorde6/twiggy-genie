@@ -7,7 +7,8 @@ _YES = (r"yes+|yeah|yep|yup|yess?ir|yse|ya|y|confirm(?:ed)?|haa*n?|haanji|hanji|
         r"place (?:it|(?:the |my )?order)|order (?:it|kar ?do|karo|place kar ?do|now)|go ahead|proceed|do it|"
         r"let s do it|go for it|book it|send it|kar ?do|kar dijiye|(?:confirm|place|book) (?:karo|kar ?do)|"
         r"mang(?:a|wa) (?:do|lo)|bhej do|theek hai|thik hai|हाँ|हां|ठीक है|कर दो|yes order")
-_POLITE = (r"please|pls|plz|ji|bhai|yaar|bro|thanks|thank you|thx|now|the|order|it|na|karo|pakka|bilkul|जी|"
+# "Kar do na" asks nicely. "Confirm na karo" means don't.
+_POLITE = (r"please|pls|plz|ji|bhai|yaar|bro|thanks|thank you|thx|now|the|order|it|na(?! kar)|karo|pakka|bilkul|जी|"
            r"ok(?:ay)?|sure|great|perfect|cool|fine|alright|accha|acha|chalo|correct|absolutely|"
            r"that s (?:it|all|right|correct|fine)|that works|works for me|(?:all|looks|sounds) (?:good|right|fine)")
 _PLAIN_YES = re.compile(rf"(?:(?:{_POLITE}) )*(?:{_YES})(?: (?:{_YES}|{_POLITE}))*")
@@ -34,13 +35,14 @@ def _plain(text: str) -> str:
 
 def is_yes(text: str) -> bool:
     """Only yes and place-the-order words. An edit, a condition or a question is a no."""
-    return bool(_PLAIN_YES.fullmatch(re.sub(r"[👍👌]", "", _plain(text)).strip()))
+    return bool(_PLAIN_YES.fullmatch(re.sub(r"[👍👌]", "", _plain(text)).strip())) and not is_no(text)
 
 
 _NOT_NOW = (r"no+|nope|nah|na|nahi+|nhi|nahin|cancel|cancel (?:it|this|that)|stop|wait|hold on|hang on|ruko?|ruk ja(?:o)?|"
             r"not (?:now|yet|this|that|today)|never ?mind|leave it|forget it|rehne do|mat (?:karo|karna|bhejo)|"
             r"(?:do not|don ?t|dont) (?:order|place|confirm|do|send)(?: (?:it|this|that|anything|the order|yet|now))*|"
-            r"(?:order )?mat karo|नहीं|रुको|मत करो")
+            r"(?:order )?mat karo|(?:(?:order|confirm|place|book) ){1,2}(?:na|mat|nahi) kar(?:o|na|iye|en)|"
+            r"(?:order )?cancel (?:kar ?do|kar dijiye|kar dena)|नहीं|रुको|मत करो")
 _PLAIN_NO = re.compile(rf"(?:(?:oh|ok(?:ay)?|sorry|actually|please|{_POLITE}) )*(?:{_NOT_NOW})"
                        rf"(?: (?:{_NOT_NOW}|{_POLITE}|sorry|actually|a (?:sec|second|minute|moment)))*")
 

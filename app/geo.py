@@ -1,3 +1,4 @@
+import re
 from math import asin, ceil, cos, radians, sin, sqrt
 
 CITY_CENTRES = {
@@ -19,6 +20,17 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 def travel_minutes(distance_km: float) -> int:
     return ceil(distance_km / 20 * 60 + 5)
+
+
+def without_city(text: str, city: str) -> str:
+    """A sentence without the shopper's own city, which says nothing about food. Another city stays in it."""
+    def own(match) -> str:
+        try:
+            return " " if canonical_city(match[0]) == city else match[0]
+        except ValueError:
+            return match[0]
+
+    return " ".join(re.sub(r"[^\W\d_]+", own, text).split())
 
 
 def canonical_city(value: str) -> str:

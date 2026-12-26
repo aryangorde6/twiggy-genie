@@ -57,12 +57,16 @@ def history(db: Session, uid: int, chat_id: str, limit: int | None = None) -> li
     ]
 
 
-def _left_out(db: Session, chat: Chat, message: str) -> list[str]:
-    """Carry "no paneer" through the chat. Words the menu never uses cannot be checked, so skip them."""
-    foods = exclusions(message)
-    if foods - KNOWN_ALLERGENS - {"fish"}:
+# These can be checked for every dish, although no dish has them in its name.
+_CHECKED = KNOWN_ALLERGENS | {"fish", "meat", "non-Jain food"}
+
+
+def _left_out(db: Session, chat: Chat, diet: str, message: str) -> list[str]:
+    """Carry "no paneer" and "I'm vegetarian" through the chat. Words the menu never uses can't be checked, so skip them."""
+    foods = exclusions(message) - common.COVERED.get(diet, set())
+    if foods - _CHECKED:
         menu = food_words(db)
-        foods = {f for f in foods if f in KNOWN_ALLERGENS | {"fish"} or menu.intersection(words(f))}
+        foods = {f for f in foods if f in _CHECKED or menu.intersection(words(f))}
     return sorted((set(chat.exclusions or ()) - fine_again(message)) | foods)
 
 
@@ -72,7 +76,7 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
     with sessions.begin() as db:
         if not allow_request(db, str(uid), "chat", per_minute):
             raise ChatError(429, "Chat limit reached. Try again in a minute.")
-        common.load_user(db, uid, lock=True)
+        user = common.load_user(db, uid, lock=True)
         now = common.now()
         if chat_id is None:
             chat = Chat(user_id=uid, id=uuid4().hex)
@@ -84,7 +88,7 @@ def begin_turn(sessions: sessionmaker, uid: int, chat_id: str | None,
                 raise ChatError(404, "Chat not found.")
         if chat.active_turn and chat.lease_until > now:
             raise ChatError(409, "This chat is still answering your previous message.")
-        chat.exclusions = _left_out(db, chat, message)
+        chat.exclusions = _left_out(db, chat, user.diet, message)
         turn = Turn(uid, chat.id, uuid4().hex, typed, message, history(db, uid, chat.id, 16),
                     chat.asked, chat.pending_id, frozenset(chat.exclusions), visitor)
         # Every new user turn consumes the opportunity to approve the last preview.
