@@ -24,9 +24,10 @@ class Settings(BaseModel):
     daily_model_calls_per_address: int = Field(default=300, ge=0)
     chat_messages_per_minute: int = Field(default=10, ge=1)
     requests_per_minute: int = Field(default=600, ge=1)
-    requests_per_minute_per_address: int = Field(default=1800, ge=1)
+    # Fifteen automated tests at once, twice in a minute, come from one address. They must not meet a limit.
+    requests_per_minute_per_address: int = Field(default=3600, ge=1)
     searches_per_minute: int = Field(default=120, ge=1)
-    searches_per_minute_per_address: int = Field(default=600, ge=1)
+    searches_per_minute_per_address: int = Field(default=1800, ge=1)
     input_usd_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     output_usd_per_million: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     database_url: str = "sqlite:///twiggy.db"

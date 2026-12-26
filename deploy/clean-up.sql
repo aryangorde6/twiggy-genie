@@ -33,7 +33,7 @@ DELETE FROM api_tokens WHERE expires_at < now() - interval '1 day';
 DELETE FROM connection_tokens WHERE expires_at < now() - interval '1 day';
 DELETE FROM connections c WHERE c.created_at < now() - interval '1 day'
   AND NOT EXISTS (SELECT FROM connection_tokens t WHERE t.connection_id = c.id);
-DELETE FROM apps a WHERE a.created_at < now() - interval '7 days'
+DELETE FROM apps a WHERE a.created_at < now() - interval '40 days'
   AND NOT EXISTS (SELECT FROM connections c WHERE c.app_id = a.id);
 DELETE FROM confirmations b WHERE b.expires_at < now() - interval '1 day'
   AND NOT EXISTS (SELECT FROM orders o WHERE o.user_id = b.user_id AND o.confirmation_id = b.id)
