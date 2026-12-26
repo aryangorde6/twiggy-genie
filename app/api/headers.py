@@ -14,27 +14,36 @@ CSP = (
     "form-action 'self'"
 )
 
+SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0"
+SCRIPT, STYLE = f"{SWAGGER}/swagger-ui-bundle.js", f"{SWAGGER}/swagger-ui.css"
+FINGERPRINTS = {
+    SCRIPT: "sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+",
+    STYLE: "sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc",
+}
+
 
 def docs_page() -> HTMLResponse:
-    """The one page that loads a script from elsewhere. Its inline script is allowed by hash only."""
-    page = get_swagger_ui_html(openapi_url="/openapi.json", title="Twiggy commerce API",
-                               swagger_favicon_url="data:,")
-    inline = re.search(rb"<script>(.*?)</script>", page.body, re.S)[1]
-    digest = base64.b64encode(hashlib.sha256(inline).digest()).decode()
-    cdn = "https://cdn.jsdelivr.net/npm/"
-    policy = CSP.replace("script-src 'self'", f"script-src {cdn} 'sha256-{digest}'")
-    page.headers["Content-Security-Policy"] = policy.replace("style-src 'self'", f"style-src {cdn}")
-    return page
+    """The one page that loads something from elsewhere: two files, which the browser refuses if they ever change."""
+    page = get_swagger_ui_html(openapi_url="/openapi.json", title="Twiggy commerce API", swagger_js_url=SCRIPT,
+                               swagger_css_url=STYLE, swagger_favicon_url="data:,").body.decode()
+    for address, fingerprint in FINGERPRINTS.items():
+        page = page.replace(f'"{address}"', f'"{address}" integrity="{fingerprint}" crossorigin="anonymous"')
+    inline = re.search(r"<script>(.*?)</script>", page, re.S)[1]
+    digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+    policy = CSP.replace("script-src 'self'", f"script-src {SCRIPT} 'sha256-{digest}'")
+    return HTMLResponse(page, headers={
+        "Content-Security-Policy": policy.replace("style-src 'self'", f"style-src {STYLE}")})
 
 
 class SecretsStayOut(logging.Filter):
-    """A shared link and a bill's id are part of an address. The access log keeps the request without them."""
+    """An address can hold a shared link, a bill's id or, after the "?", what somebody searched for. The access log
+    keeps the request without them."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
             record.args = tuple(
-                re.sub(r"(/api/(?:groups|orders/preview)/)[^/?]+", r"\1...", part) if isinstance(part, str) else part
-                for part in record.args)
+                re.sub(r"(/api/(?:groups|orders/preview)/)[^/?]+", r"\1...", re.sub(r"\?.*", "?...", part, flags=re.S))
+                if isinstance(part, str) else part for part in record.args)
         return True
 
 

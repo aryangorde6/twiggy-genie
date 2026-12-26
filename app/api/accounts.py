@@ -5,7 +5,7 @@ from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from fastapi.security import HTTPBearer
 from pydantic import (
     AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator,
@@ -28,6 +28,9 @@ Allergen = Annotated[str, Field(max_length=40)]
 Allergens = Annotated[list[Allergen], Field(max_length=20), AfterValidator(normalize_allergens)]
 Budget = Annotated[int, Field(strict=True, ge=1, le=100_000)]
 Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+# An id in an address. Postgres can't even look for one that holds a null character.
+Id = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
+BUSY = "Too many requests. Try again in a minute."
 
 
 class Payload(BaseModel):
@@ -132,13 +135,33 @@ def check_origin(request: Request, *, required: bool) -> None:
         raise HTTPException(403, "Invalid request origin.")
 
 
+def within_pace(request: Request, uid: int | None = None) -> bool:
+    """May this shopper, or without one this network address, send one more request this minute?"""
+    state = request.app.state
+    if uid is None:
+        return state.pace.allow(client_ip(request), state.settings.requests_per_minute_per_address)
+    return state.pace.allow(uid, state.settings.requests_per_minute)
+
+
+def keep_pace(request: Request) -> None:
+    """For every address under /api, before anything is looked up."""
+    if not within_pace(request):
+        raise HTTPException(429, BUSY, headers={"Retry-After": "60"})
+
+
+def _paced(request: Request, uid: int) -> int:
+    if not within_pace(request, uid):
+        raise HTTPException(429, BUSY, headers={"Retry-After": "60"})
+    return uid
+
+
 def cookie_user(request: Request, db: Database) -> int:
     uid = auth.token_owner(db, request.cookies.get(auth.COOKIE_NAME), ("web",))
     if uid is None:
         raise HTTPException(401, "Sign in required.")
     if request.method != "GET":
         check_origin(request, required=True)
-    return uid
+    return _paced(request, uid)
 
 
 CurrentUser = Annotated[int, Depends(cookie_user)]
@@ -159,7 +182,7 @@ def _shopper(request: Request, _: Annotated[object, Depends(_bearer)]) -> int:
         if found is None:
             raise HTTPException(401, "Invalid token.", headers={"WWW-Authenticate": "Bearer"})
         request.state.token_kind = found.kind
-        return found.user_id
+        return _paced(request, found.user_id)
 
 
 Shopper = Annotated[int, Depends(_shopper)]

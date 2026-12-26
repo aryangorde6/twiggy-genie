@@ -45,7 +45,7 @@ class Turn:
     visitor: str | None = None
 
 
-def history(db: Session, uid: int, chat_id: str, limit: int | None = None) -> list[dict]:
+def history(db: Session, uid: int, chat_id: str, limit: int = 200) -> list[dict]:
     if db.get(Chat, (uid, chat_id)) is None:
         raise ChatError(404, "Chat not found.")
     query = select(Message).where(

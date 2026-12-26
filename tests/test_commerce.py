@@ -139,12 +139,18 @@ def test_tracking_reports_a_cancellation_and_ends(live, monkeypatch):
             assert [e["status"] for e in events] == ["CANCELLED"]
 
 
-def test_docs_page_allows_only_its_own_script(live):
+def test_docs_page_loads_two_files_that_can_never_change(live):
+    """They come from a public address, so the page names an exact version and the browser checks each fingerprint."""
     client, _ = live
     page = client.get("/docs")
     policy = page.headers["content-security-policy"]
-    assert page.status_code == 200 and "unsafe-inline" not in policy and "'sha256-" in policy
-    assert re.search(r"script-src https://cdn\.jsdelivr\.net/npm/ 'sha256-", policy)
+    assert page.status_code == 200 and "unsafe-inline" not in policy
+    outside = re.findall(r"<(?:script|link)[^>]*https://[^>]*>", page.text)
+    assert len(outside) == 2
+    for tag in outside:
+        address = re.search(r'"(https://[^"]+@\d+\.\d+\.\d+/[\w.-]+)" integrity="sha384-[\w+/=]{64}" crossorigin="anonymous"', tag)[1]
+        assert f"-src {address}" in policy
+    assert re.search(r"script-src \S+/swagger-ui-bundle\.js 'sha256-[\w+/=]{44}';", policy)
     assert "cdn.jsdelivr" not in client.get("/healthz").headers["content-security-policy"]
     paths = client.get("/openapi.json").json()["paths"]
     assert {"/api/restaurants", "/api/cart/items", "/api/orders/preview"} <= paths.keys()

@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from app import card, connect
+from app.api.accounts import BUSY, within_pace
 from app.auth import valid_token
 from app.config import Settings
 from app.services import common, orders
@@ -165,7 +166,12 @@ class BearerEndpoint:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         request = Request(scope)
         headers = request.headers.getlist("authorization")
-        owner = await asyncio.to_thread(self._owner, headers[0]) if len(headers) == 1 else None
+        busy = not within_pace(request)
+        owner = await asyncio.to_thread(self._owner, headers[0]) if len(headers) == 1 and not busy else None
+        if busy or owner and not within_pace(request, owner[0]):
+            response = JSONResponse({"error": {"code": "RATE_LIMITED", "message": BUSY}}, 429, {"Retry-After": "60"})
+            await response(scope, receive, send)
+            return
         if owner is None:
             # An app that can connect by itself starts from this address.
             where = f"{connect.origin(request)}/.well-known/oauth-protected-resource/mcp"

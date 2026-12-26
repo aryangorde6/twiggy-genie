@@ -11,7 +11,7 @@ import httpx
 from tests.databases import database
 
 
-def test_the_access_log_never_holds_a_link_or_a_bill(tmp_path):
+def test_the_access_log_never_holds_a_link_a_bill_or_a_search(tmp_path):
     """Run the server the way the container does, and read what it printed."""
     with database() as url, socket.socket() as free:
         free.bind(("127.0.0.1", 0))
@@ -33,9 +33,11 @@ def test_the_access_log_never_holds_a_link_or_a_bill(tmp_path):
                 http.get(f"/api/groups/{link}/menu?x=1")
                 http.put(f"/api/groups/{link}/dishes/D0001", json={"quantity": 1})
                 http.get(f"/api/orders/preview/{bill}")
+                http.get("/api/restaurants", params={"query": "soup for my kidney disease"})
         finally:
             server.terminate()
             server.wait(timeout=15)
     printed = (tmp_path / "log").read_text()
-    assert "LLLL" not in printed and "BBBB" not in printed
-    assert "GET /api/groups/.../menu?x=1" in printed and "GET /api/orders/preview/..." in printed
+    assert "LLLL" not in printed and "BBBB" not in printed and "kidney" not in printed
+    assert "GET /api/groups/.../menu?... " in printed and "GET /api/orders/preview/... " in printed
+    assert "GET /api/restaurants?... " in printed

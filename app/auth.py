@@ -1,8 +1,9 @@
 import hashlib
 import secrets
 import time
+from collections import Counter
 from datetime import UTC, datetime, timedelta
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from typing import Literal
 
 from sqlalchemy import delete, select, update
@@ -22,7 +23,7 @@ _hashing = BoundedSemaphore(2)
 def _derive(password: str, salt: bytes) -> bytes:
     with _hashing:
         return hashlib.scrypt(
-            password.encode(), salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32,
+            password.encode("utf-8", "surrogatepass"), salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32,
         )
 
 
@@ -96,16 +97,32 @@ def allow_request(db: Session, ip: str, action: str, limit: int) -> bool:
     now = time.time()
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
     db.execute(
+        # Touching the row locks it until the commit. Without that, somebody else's clean-up can take it away.
         insert(RateWindow).values(bucket=bucket, attempts=[], last_seen=now)
-        .on_conflict_do_nothing(index_elements=["bucket"])
+        .on_conflict_do_update(index_elements=["bucket"], set_={"last_seen": now})
     )
     window = db.scalars(
-        select(RateWindow).where(RateWindow.bucket == bucket).with_for_update()
+        select(RateWindow).where(RateWindow.bucket == bucket).execution_options(populate_existing=True)
     ).one()
     attempts = [at for at in window.attempts if at > now - 60]
     if len(attempts) >= limit:
         return False
     window.attempts = [*attempts, now]
-    window.last_seen = now
     db.execute(delete(RateWindow).where(RateWindow.last_seen <= now - 60))
     return True
+
+
+class Pace:
+    """Requests in this minute for each caller, in memory: a database row for every tool call would cost more
+    than the call. A second server would count for itself."""
+
+    def __init__(self):
+        self.minute, self.counts, self.lock = 0, Counter(), Lock()
+
+    def allow(self, caller: object, most: int) -> bool:
+        minute = int(time.time() // 60)
+        with self.lock:
+            if minute != self.minute:
+                self.minute, self.counts = minute, Counter()
+            self.counts[caller] += 1
+            return self.counts[caller] <= most

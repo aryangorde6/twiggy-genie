@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app import auth
-from app.api.accounts import Shopper
+from app.api.accounts import Id, Shopper
 from app.connect import yes_page
 from app.models import Order
 from app.services import orders as order_service
@@ -93,7 +93,7 @@ def preview(request: Request, uid: Shopper):
 
 
 @router.get("/orders/preview/{confirmation_id}", response_model=Preview)
-def bill(confirmation_id: str, request: Request, uid: Shopper):
+def bill(confirmation_id: Id, request: Request, uid: Shopper):
     with request.app.state.sessions() as db:
         result = order_service.bill_behind(db, uid, confirmation_id)
     return JSONResponse(result, status_code=409) if "error" in result else result

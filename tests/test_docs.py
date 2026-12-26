@@ -32,7 +32,8 @@ def test_example_settings_are_the_real_ones_with_their_defaults():
     defaults = {name: field.default for name, field in Settings.model_fields.items()}
     for name in ("google_cloud_location", "model_timeout_seconds", "daily_model_call_limit",
                  "daily_model_calls_per_user", "daily_model_calls_per_address",
-                 "chat_messages_per_minute", "sim_speed", "enforce_open_hours"):
+                 "chat_messages_per_minute", "requests_per_minute", "requests_per_minute_per_address",
+                 "sim_speed", "enforce_open_hours"):
         assert getattr(Settings.model_validate({name: lines[name.upper()]}), name) == defaults[name]
 
 

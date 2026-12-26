@@ -121,7 +121,8 @@ class Connections:
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         addresses = client_info.redirect_uris or []
         try:
-            if len(addresses) > 10:
+            # Anyone can register, so one app may only take up a few lines of the disk.
+            if len(addresses) > 10 or sum(len(str(address)) for address in addresses) > 2000:
                 raise ValueError("Too many return addresses")
             for address in addresses:
                 returns_to(str(address))
@@ -133,7 +134,8 @@ class Connections:
                 "client_name": _clean_name(client_info.client_name), "redirect_uris": addresses,
                 "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
                 "token_endpoint_auth_method": "none",
-                "scope": " ".join(dict.fromkeys([SCOPE, "offline_access", *(client_info.scope or "").split()[:20]]))}
+                "scope": " ".join(dict.fromkeys([SCOPE, "offline_access", *(
+                    word for word in (client_info.scope or "").split()[:20] if len(word) <= 40)]))}
         for name in type(client_info).model_fields:
             setattr(client_info, name, kept.get(name))
         row = ConnectedApp(id=client_info.client_id, created_at=common.now(),

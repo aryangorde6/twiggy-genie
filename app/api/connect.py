@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route, request_response
 
 from app import auth
-from app.api.accounts import CurrentUser, Payload, client_ip
+from app.api.accounts import CurrentUser, Id, Payload, client_ip
 from app.connect import CHALLENGE, PER_MINUTE, SCOPE, App, Connections, origin, returns_to
 
 router = APIRouter(prefix="/api", tags=["connect"])
@@ -142,7 +142,7 @@ def connected_apps(request: Request, uid: CurrentUser):
 
 
 @router.post("/connections/{connection_id}/disconnect")
-def disconnect(connection_id: str, request: Request, uid: CurrentUser):
+def disconnect(connection_id: Id, request: Request, uid: CurrentUser):
     if not _connections(request).disconnect(uid, connection_id):
         raise HTTPException(404, "This app is not connected.")
     return {"ok": True}

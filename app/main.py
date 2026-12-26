@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from anyio.to_thread import current_default_thread_limiter
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import sessionmaker
@@ -16,6 +16,7 @@ from app.agent.llm import Model, configured_model
 from app.agent.prompts import load_rules
 from app.api import accounts, chat, commerce, connect, group
 from app.api.headers import SecretsStayOut, SecurityHeaders, docs_page
+from app.auth import Pace
 from app.config import Settings, settings
 from app.db import SessionLocal
 from app.mcp_server import BearerEndpoint, session_manager
@@ -52,12 +53,10 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
                   docs_url=None, redoc_url=None)
     app.state.sessions = sessions
     app.state.settings = options
+    app.state.pace = Pace()
     app.add_middleware(SecurityHeaders)
-    app.include_router(accounts.router)
-    app.include_router(commerce.router)
-    app.include_router(chat.router)
-    app.include_router(connect.router)
-    app.include_router(group.router)
+    for part in (accounts, commerce, chat, connect, group):
+        app.include_router(part.router, dependencies=[Depends(accounts.keep_pace)])
     app.router.routes.extend(connect.app_routes)
     app.add_api_route("/docs", docs_page, include_in_schema=False)
     endpoint = BearerEndpoint(sessions)
