@@ -34,7 +34,8 @@ function route() {
   }
   if (view === "orders" || view === "profile") stopDemo();
   if (view === "orders") renderOrders(byId("orders")).catch(report);
-  if (view === "profile") renderProfile(byId("profile"), signedOut);
+  // An assistant or another tab may have added an allergy since this page was opened, so ask again.
+  if (view === "profile") api("/profile").then((profile) => { update({ profile }); renderProfile(byId("profile"), signedOut); }).catch(report);
 }
 
 function showLinks(signedIn) {
@@ -53,6 +54,7 @@ function signedIn(profile) {
 }
 
 function signedOut() {
+  byId("message").value = "";
   hush();
   stopDemo();
   stopFollowingAll();
@@ -68,5 +70,10 @@ function signedOut() {
 
 setUpWelcome(signedIn);
 window.addEventListener("hashchange", route);
-window.addEventListener("signed-out", () => { if (state.profile) signedOut(); });
+window.addEventListener("signed-out", () => {
+  if (!state.profile) return;
+  signedOut();
+  banner.textContent = "You were signed out. Log in again to go on.";
+  banner.hidden = false;
+});
 api("/profile").then(signedIn, (error) => { signedOut(); report(error); });

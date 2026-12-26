@@ -56,13 +56,23 @@ function connection() {
         h("button", { type: "button", onclick: revoke }, "Revoke all tokens"))));
 }
 
+// Only what was changed on this page counts. An allergy that was added elsewhere in the meantime stays.
+async function withLatest(form, drawn) {
+  const now = readProfile(form);
+  const { allergens } = await api("/profile");
+  const removed = drawn.filter((allergen) => !now.allergens.includes(allergen));
+  return { ...now, allergens: [...new Set([...allergens.filter((allergen) => !removed.includes(allergen)), ...now.allergens.filter((allergen) => !drawn.includes(allergen))])] };
+}
+
 export function renderProfile(page, onSignedOut) {
+  let drawn = state.profile.allergens;
   const saved = h("p", { role: "status", class: "safe", hidden: true }, "Saved. Genie uses this from your next message.");
   const form = h("form", {}, profileFields(state.profile), h("p", { class: "problem", role: "alert", hidden: true }), saved,
     h("button", { class: "primary" }, "Save changes"));
   onSubmit(form, async () => {
     saved.hidden = true;
-    update({ profile: await api("/profile", { method: "PATCH", body: readProfile(form) }) });
+    update({ profile: await api("/profile", { method: "PATCH", body: await withLatest(form, drawn) }) });
+    drawn = state.profile.allergens;
     saved.hidden = false;
   });
   const signOut = h("button", { type: "button", onclick: async () => { await api("/logout", { method: "POST" }); onSignedOut(); } }, "Log out");

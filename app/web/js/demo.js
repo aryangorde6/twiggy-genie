@@ -60,6 +60,10 @@ export async function playDemo() {
 }
 
 stopButton.addEventListener("click", () => { stopDemo(); box.focus(); });
-// The first message of your own ends the note, and so does your yes.
-document.getElementById("composer").addEventListener("submit", () => tell(""));
+// While the demo types, Send does nothing. After it, the first message of your own ends the note, and so does your yes.
+document.getElementById("composer").addEventListener("submit", (event) => {
+  if (!playing) { tell(""); return; }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
 document.getElementById("messages").addEventListener("click", ({ target }) => { if (target.closest(".yes")) tell(""); });

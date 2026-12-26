@@ -11,11 +11,13 @@ function contents(order) {
   if (cancel) {
     cancel.addEventListener("click", async () => {
       cancel.disabled = true;
+      problem.hidden = true;
       try {
         show(await api(`/orders/${order.order_id}/cancel`, { method: "POST" }));
       } catch (error) {
         problem.textContent = error.message;
         problem.hidden = false;
+        cancel.disabled = false;
       }
     });
   }

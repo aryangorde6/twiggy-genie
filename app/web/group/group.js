@@ -66,7 +66,7 @@ function choice(dish) {
     }
     buttons.forEach((each) => { each.disabled = false; });
     paint();
-    (add.hidden ? more : add).focus();
+    (!add.hidden ? add : step < 0 ? less : more).focus();
   }
 
   const facts = [dish.spice_level ? `Spice ${dish.spice_level} of 5` : "Not spicy", dish.allergens.length ? `contains ${list(dish.allergens.map(allergenName))}` : "no listed allergens"];

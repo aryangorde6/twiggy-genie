@@ -173,7 +173,7 @@ export async function send(text, { spoken = false } = {}) {
   } catch (error) {
     if (error instanceof ApiError) {
       // Refused before it started, so the words are still yours to send again.
-      box.value = text;
+      if (error.status !== 401) box.value = text;
       if (error.status === 404) sessionStorage.removeItem("chat");
       turn.fail(error.message);
     } else {
@@ -191,7 +191,7 @@ function meal() {
   if (hour < 4) return ["Up late?", "Something light", "Idli Sambar"];
   if (hour < 11) return ["Good morning.", "Dosa for breakfast", "Masala Dosa"];
   if (hour < 16) return ["Good afternoon.", "A rice dish for lunch", "Lemon Rice"];
-  if (hour < 19) return ["Chai time.", "Chaat", "Pani Puri"];
+  if (hour < 19) return ["Chai time.", "Vada", "Medu Vada"];
   return ["Good evening.", "Something spicy for dinner", "Kung Pao Chicken"];
 }
 

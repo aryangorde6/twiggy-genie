@@ -41,7 +41,8 @@ async function run(request) {
 
 const setQuantity = (item, quantity) => run(async () => {
   update({ cart: await api(`/cart/items/${item.dish_id}`, { method: "PATCH", body: { quantity } }) });
-  panel.querySelector(`[data-dish="${item.dish_id}"] button:last-of-type`)?.focus();
+  const [less, more] = panel.querySelectorAll(`[data-dish="${item.dish_id}"] button`);
+  (quantity < item.quantity ? less : more)?.focus();
 });
 
 function itemRow(item) {
@@ -82,7 +83,10 @@ function renderCart({ cart, group: latest }) {
 }
 
 async function review() {
-  showBill(await api("/orders/preview", { method: "POST" }), "confirmation_id");
+  // The bill says which allergies were checked, so it needs the ones the server knows now.
+  const [bill, profile] = await Promise.all([api("/orders/preview", { method: "POST" }), api("/profile")]);
+  update({ profile });
+  showBill(bill, "confirmation_id");
 }
 
 // The same two steps every client goes through: a bill with a single-use id, then that id with your yes.

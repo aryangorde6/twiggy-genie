@@ -59,13 +59,15 @@ export function billBody(preview, profile) {
   const check = (ok, text) => h("li", { class: ok ? "ok" : "warn" }, icon(ok ? "check" : "alert"), text);
   const shared = cart.items.some((item) => item.person);
   const own = (text) => (shared ? `Yours: ${text[0].toLowerCase()}${text.slice(1)}` : text);
-  const allergies = !profile ? "Checked against your allergies"
-    : profile.allergens.length ? `No ${list(profile.allergens.map(allergenName))}` : "No allergies to avoid";
+  const unknown = checks.unknown_allergens;
+  const known = profile?.allergens.filter((allergen) => !unknown.includes(allergen)) ?? [];
+  const allergies = !profile ? "Checked against your allergies" : known.length ? `No ${list(known.map(allergenName))}` : "No allergies to avoid";
   return [h("h3", {}, cart.restaurant_name), itemLines(cart.items, preview.total),
     h("p", {}, "To ", h("b", {}, preview.deliver_to), `, in about ${preview.eta_minutes} minutes.`),
     h("ul", { class: "checks" },
       checks.diet !== "nonveg" && check(checks.diet_ok, own(`${DIETS[checks.diet]} only`)),
-      checks.unknown_allergens.length ? check(false, `Can’t check ${list(checks.unknown_allergens)} against the menu`) : check(true, own(allergies)),
+      (known.length || !unknown.length) && check(true, own(allergies)),
+      unknown.length && check(false, `Can’t check ${list(unknown)} against the menu`),
       shared && check(true, "Every friend’s dishes fit that friend’s own rules"),
       checks.notes?.map((note) => check(false, note)),
       check(!checks.over_budget, checks.over_budget ? `Over your ${rupees(checks.budget)} budget, so you’ll be asked twice` : `Within your ${rupees(checks.budget)} budget`),
