@@ -1,18 +1,19 @@
 """The row rules in Postgres: whose rows a transaction sees and changes, whatever its query asks for."""
 
 import logging
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select, text, update
+from sqlalchemy import event, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 from app.auth import token_hash
 from app.config import Settings
 from app.db import Base, make_engine
-from app.models import ApiToken, CartItem, Message, Order, User
+from app.models import ApiToken, Cart, CartItem, Message, Order, User
 from app.rows import RULES, SHARED, act_for, hold, new_user_id, protect
-from tests.databases import SERVER, as_the_app
+from tests.databases import ROOT, SERVER, as_the_app
 from tests.live import running_server
 from tests.test_security import Person
 
@@ -101,6 +102,49 @@ def test_a_refused_sign_up_leaves_no_address_in_the_database_log(town):
             db.add(User(id=new_user_id(db), **copy))
             db.flush()
         assert (copy["email"] in str(refused.value.orig.diag.message_detail)) == said
+
+
+@on_postgres
+def test_a_second_start_leaves_the_tables_alone(town):
+    """Changing a rule locks its table, and another copy of the app may be serving people."""
+    _, _, sessions, _ = town
+    said = []
+    event.listen(sessions.kw["bind"], "before_cursor_execute", lambda _c, _cur, statement, *_: said.append(statement))
+    with sessions.kw["bind"].begin() as connection:
+        protect(connection)
+        assert not [statement for statement in said if statement.startswith(("ALTER", "DROP", "CREATE"))]
+        connection.exec_driver_sql("ALTER TABLE orders DISABLE ROW LEVEL SECURITY")
+        protect(connection)
+    assert sum(statement.startswith("CREATE POLICY") for statement in said) == 1
+
+
+@on_postgres
+def test_the_daily_clean_up_forgets_only_who_cannot_come_back(town):
+    asha, ravi, _, everything = town
+    clean_up = (ROOT / "deploy/clean-up.sql").read_text()
+    with everything.begin() as db:
+        shoppers = {name: User(is_eval=name != "guest", email="guest-1@guest.invalid" if name == "guest" else None, address_text="x", lat=1, lng=1,
+                               city="Pune", diet="veg", allergens=[]) for name in ("old", "today", "guest")}
+        db.add_all(shoppers.values())
+        db.flush()
+        for name, days in (("old", -2), ("today", 0.5), ("guest", -3)):
+            who = shoppers[name].id
+            db.add(ApiToken(token_hash=token_hash(name), user_id=who, kind="eval", expires_at=datetime.now(UTC) + timedelta(days=days)))
+            db.add(Cart(user_id=who, restaurant_id="R001"))
+            db.flush()
+            db.add(CartItem(user_id=who, restaurant_id="R001", dish_id="D0001", quantity=1))
+        numbers = {name: person.id for name, person in shoppers.items()}
+    before = seen(everything)
+    with everything.kw["bind"].connect() as connection:
+        for _ in range(2):
+            connection.connection.driver_connection.execute(clean_up)  # As psql runs it, with its own BEGIN and COMMIT.
+    after = seen(everything)
+    with everything() as db:
+        left = set(db.scalars(select(User.id)).all())
+    assert {asha, ravi, numbers["today"]} == left and not {numbers["old"], numbers["guest"]} & left
+    assert len(before["cart_items"] - after["cart_items"]) == len(before["carts"] - after["carts"]) == 2
+    for table in ("orders", "order_items", "messages", "chats", "group_orders", "group_friends", "connections", "confirmations"):
+        assert after[table] == before[table], table
 
 
 def chat_of(everything, user_id: int) -> str:

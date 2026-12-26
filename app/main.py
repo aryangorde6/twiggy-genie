@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import mimetypes
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import sessionmaker
+from mcp.server.transport_security import RequestBodyLimitMiddleware
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
@@ -54,6 +56,9 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
     app.state.sessions = sessions
     app.state.settings = options
     app.state.pace = Pace()
+    app.state.following = Counter()  # Open tracking streams of each person.
+    # The longest honest request has a few thousand bytes. Reading more than this costs everybody else time.
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=64_000)
     app.add_middleware(SecurityHeaders)
     for part in (accounts, second_step, commerce, chat, connect, group):
         app.include_router(part.router, dependencies=[Depends(accounts.keep_pace)])
@@ -67,7 +72,7 @@ def create_app(sessions: sessionmaker = SessionLocal, options: Settings = settin
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, exc: RequestValidationError):
         # The default validation response echoes input, which can contain a password.
-        details = [{"loc": issue["loc"], "type": issue["type"]} for issue in exc.errors()]
+        details = [{"loc": issue["loc"], "type": issue["type"]} for issue in exc.errors()[:20]]
         return JSONResponse({"detail": details}, status_code=422)
 
     @app.get("/healthz")

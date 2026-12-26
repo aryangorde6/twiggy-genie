@@ -17,7 +17,7 @@ set -euo pipefail
 cd /srv/genie
 rm -rf next && mkdir next && curl -fsS '$link' | tar xz -C next
 docker build -q -t twiggy-genie:$release next
-cp next/deploy/compose.yaml next/deploy/Caddyfile next/deploy/genie.env .
+cp next/deploy/compose.yaml next/deploy/Caddyfile next/deploy/genie.env next/deploy/clean-up.sql .
 umask 077
 touch .env
 for name in DB_PASSWORD APP_DB_PASSWORD SECRET_KEY; do
@@ -30,8 +30,11 @@ bash next/deploy/app-role.sh
 docker compose up -d --wait --wait-timeout 180
 docker compose exec -T web caddy reload --config /etc/caddy/Caddyfile
 docker image prune -af --filter until=48h > /dev/null
-# Docker restarts a program that stops, not one that hangs. This does, within five minutes.
-echo '*/5 * * * * root docker ps -q --filter health=unhealthy | xargs -r docker restart' > /etc/cron.d/genie
+# Docker restarts a program that stops, not one that hangs. The first line does, within five minutes.
+cat > /etc/cron.d/genie <<CRON
+*/5 * * * * root docker ps -q --filter health=unhealthy | xargs -r docker restart
+40 21 * * * root cd /srv/genie && docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U genie -d genie < clean-up.sql
+CRON
 docker compose ps --format 'table {{.Service}}\t{{.Status}}'
 STEPS
 

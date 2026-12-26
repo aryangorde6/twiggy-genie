@@ -150,6 +150,13 @@ def within_pace(request: Request, uid: int | None = None) -> bool:
     return state.pace.allow(uid, state.settings.requests_per_minute)
 
 
+def may_search(request: Request, uid: int) -> bool:
+    """A search is the only request that costs real work, so it is counted on its own too."""
+    state = request.app.state
+    return (state.pace.allow(("search", uid), state.settings.searches_per_minute)
+            and state.pace.allow(("search", client_ip(request)), state.settings.searches_per_minute_per_address))
+
+
 async def keep_pace(request: Request) -> None:
     """For every address under /api, before anything is looked up."""
     if not within_pace(request):
@@ -173,6 +180,16 @@ def cookie_user(request: Request, db: Database) -> int:
 
 
 CurrentUser = Annotated[int, Depends(cookie_user)]
+
+
+def _person(request: Request) -> int:
+    with request.app.state.sessions() as db:
+        return cookie_user(request, db)
+
+
+# For a route that opens sessions of its own. This one is closed before the route starts: requests that hold
+# one connection and wait for a second can use up all there are, and then nobody gets on.
+Person = Annotated[int, Depends(_person)]
 _bearer = HTTPBearer(auto_error=False, description="A token from POST /api/eval/token or your profile page.")
 
 
@@ -218,7 +235,7 @@ def _address(user: User, city: str, address: str | None) -> None:
     user.address_text = address or f"{city} centre"
 
 
-@router.post("/eval/token", dependencies=[limit("eval", 60)])
+@router.post("/eval/token", dependencies=[limit("eval", 300)])
 def eval_token(body: EvalProfile, db: Database, response: Response):
     user = User(id=new_user_id(db), is_eval=True, diet=body.diet, allergens=body.allergens, budget=body.budget)
     _address(user, body.city, None)
@@ -228,7 +245,7 @@ def eval_token(body: EvalProfile, db: Database, response: Response):
     return {"token": auth.issue_token(db, user.id, "eval")}
 
 
-@router.post("/signup", dependencies=[limit("signup", 10)])
+@router.post("/signup", dependencies=[limit("signup", 40)])
 def signup(body: Signup, request: Request, response: Response, db: Database):
     check_origin(request, required=False)
     password_hash = auth.hash_password(body.password.get_secret_value())

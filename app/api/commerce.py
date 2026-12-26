@@ -14,11 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app import auth
-from app.api.accounts import Id, Shopper
+from app.api.accounts import Id, Shopper, may_search
 from app.connect import yes_page
 from app.models import Order
 from app.rows import act_for
 from app.services import orders as order_service
+from app.services.common import error
 from app.tools import Add, Cart, Menu, Placed, Preview, Refusal, Results, Search, call_tool
 from app.tools import Order as OrderDetails
 
@@ -26,12 +27,13 @@ router = APIRouter(prefix="/api", tags=["commerce"], responses={
     401: {"description": "Sign in or send a valid bearer token."},
     404: {"model": Refusal}, 409: {"model": Refusal}, 422: {"model": Refusal},
 })
-_STATUS = {"NOT_FOUND": 404, "INVALID_INPUT": 422, "QUANTITY_LIMIT": 422, "INTERNAL_ERROR": 500}
+_STATUS = {"RATE_LIMITED": 429, "NOT_FOUND": 404, "INVALID_INPUT": 422, "QUANTITY_LIMIT": 422, "INTERNAL_ERROR": 500}
 FINAL = {"DELIVERED", "CANCELLED"}
 # A tracking stream sleeps until the next stage and only looks for a cancellation in between.
 CHECK_SECONDS = 10
 # The browser reconnects by itself, so no request stays open for a whole delivery.
 STREAM_SECONDS = 240
+STREAMS_EACH = 10
 
 
 def _run(request: Request, uid: int, tool: str, **arguments):
@@ -55,6 +57,8 @@ class Confirmation(BaseModel):
 
 @router.get("/restaurants", response_model=Results)
 def search(request: Request, uid: Shopper, filters: Annotated[Search, Query()]):
+    if not may_search(request, uid):
+        return JSONResponse(error("RATE_LIMITED"), 429, {"Retry-After": "60"})
     return _run(request, uid, "search_restaurants", **filters.model_dump(exclude_none=True))
 
 
@@ -127,9 +131,9 @@ def cancel(order_id: str, request: Request, uid: Shopper):
 @router.get("/orders/{order_id}/events", response_class=StreamingResponse)
 def follow(order_id: str, request: Request, uid: Shopper):
     """Server-sent events. Each connection starts with the current status, so none is missed."""
-    sessions = request.app.state.sessions
+    sessions, following = request.app.state.sessions, request.app.state.following
     with sessions.begin() as db:
-        if not auth.allow_request(db, str(uid), "follow", 30):
+        if following[uid] >= STREAMS_EACH or not auth.allow_request(db, str(uid), "follow", 30):
             raise HTTPException(429, "Too many tracking requests. Try again in a minute.",
                                 headers={"Retry-After": "60"})
     found = _run(request, uid, "track_order", order_id=order_id)
@@ -144,17 +148,21 @@ def follow(order_id: str, request: Request, uid: Shopper):
 
     async def stream():
         deadline, sent = monotonic() + STREAM_SECONDS, None
-        yield "retry: 3000\n\n"
-        while True:
-            details, wait = await asyncio.to_thread(look)
-            if (details["status"], details["minutes_left"]) != sent:
-                sent = details["status"], details["minutes_left"]
-                yield (f"id: {details['status']}\nevent: order_status\n"
-                       f"data: {json.dumps(details, ensure_ascii=False)}\n\n")
-            if details["status"] in FINAL or monotonic() >= deadline:
-                return
-            await asyncio.sleep(max(0.05, min(CHECK_SECONDS, wait or CHECK_SECONDS)))
-            yield ": still on its way\n\n"
+        following[uid] += 1  # Counted here, where the end always comes too. All streams share one thread.
+        try:
+            yield "retry: 3000\n\n"
+            while True:
+                details, wait = await asyncio.to_thread(look)
+                if (details["status"], details["minutes_left"]) != sent:
+                    sent = details["status"], details["minutes_left"]
+                    yield (f"id: {details['status']}\nevent: order_status\n"
+                           f"data: {json.dumps(details, ensure_ascii=False)}\n\n")
+                if details["status"] in FINAL or monotonic() >= deadline:
+                    return
+                await asyncio.sleep(max(0.05, min(CHECK_SECONDS, wait or CHECK_SECONDS)))
+                yield ": still on its way\n\n"
+        finally:
+            following[uid] -= 1
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={
         "Cache-Control": "no-store", "X-Accel-Buffering": "no"})

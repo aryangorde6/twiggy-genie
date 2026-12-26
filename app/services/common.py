@@ -29,6 +29,7 @@ MESSAGES = {
     "CANNOT_CANCEL": "This order can no longer be cancelled.",
     "GROUP_CLOSED": "This group order takes no more changes.",
     "OVER_LIMIT": "This goes over the limit for each friend.",
+    "RATE_LIMITED": "Too many searches. Try again in a minute.",
 }
 
 

@@ -148,7 +148,7 @@ class Connections:
                 "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
                 "token_endpoint_auth_method": "none",
                 "scope": " ".join(dict.fromkeys([SCOPE, "offline_access", *(
-                    word for word in (client_info.scope or "").split()[:20] if len(word) <= 40)]))}
+                    word for word in (client_info.scope or "").split()[:10] if re.fullmatch(r"[\w:/.-]{1,40}", word, re.A))]))}
         for name in type(client_info).model_fields:
             setattr(client_info, name, kept.get(name))
         row = ConnectedApp(id=client_info.client_id, created_at=common.now(),

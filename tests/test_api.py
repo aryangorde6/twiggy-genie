@@ -117,10 +117,10 @@ def test_remote_cookie_is_secure(live):
 
 def test_ip_limits_even_on_invalid_credentials():
     with running_server() as (http, _):
-        for _ in range(60):
+        for _ in range(300):
             assert http.post("/api/eval/token", json=PROFILE).status_code == 200
         assert http.post("/api/eval/token", json=PROFILE).status_code == 429
-        for path in ["/api/signup", "/api/login"]:
-            for _ in range(10):
+        for path, most in [("/api/signup", 40), ("/api/login", 10)]:
+            for _ in range(most):
                 assert http.post(path, json={}).status_code == 422
             assert http.post(path, json={}).status_code == 429

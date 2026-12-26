@@ -15,7 +15,7 @@ from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 from app import card, connect
-from app.api.accounts import BUSY, within_pace
+from app.api.accounts import BUSY, may_search, within_pace
 from app.auth import valid_token
 from app.config import Settings
 from app.rows import act_for
@@ -90,6 +90,8 @@ def session_manager(sessions: sessionmaker, settings: Settings) -> StreamableHTT
                     return question
             elif not _said_yes(answer):
                 data = common.error("DECLINED")
+        if params.name == "search_restaurants" and not may_search(ctx.request, user_id):
+            data = common.error("RATE_LIMITED")
         if data is None:
             data = await asyncio.to_thread(
                 call_tool, sessions, user_id, params.name, arguments, yes_page=page)
@@ -171,7 +173,9 @@ class BearerEndpoint:
         busy = not within_pace(request)
         owner = await asyncio.to_thread(self._owner, headers[0]) if len(headers) == 1 and not busy else None
         if busy or owner and not within_pace(request, owner[0]):
-            response = JSONResponse({"error": {"code": "RATE_LIMITED", "message": BUSY}}, 429, {"Retry-After": "60"})
+            # The official client passes a reason on only when it comes as JSON-RPC.
+            response = JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": BUSY}},
+                                    429, {"Retry-After": "60"})
             await response(scope, receive, send)
             return
         if owner is None:

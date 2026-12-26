@@ -243,6 +243,57 @@ def test_an_app_cannot_fill_the_disk_by_registering(shop):
     assert http.post("/register", json={"redirect_uris": long}).status_code == 400
 
 
+def test_searches_have_a_lower_limit_of_their_own(monkeypatch):
+    monkeypatch.setattr(auth.time, "time", lambda: 1_800_000_000.0)
+    with running_server(settings=Settings(mcp_allowed_hosts="127.0.0.1:*", searches_per_minute=2)) as (http, _):
+        token = http.post("/api/eval/token", json=PROFILE).json()["token"]
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        ask = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "search_restaurants", "arguments": {"query": "dosa"}}}
+        answers = [http.post("/mcp", json=ask, headers=headers).json()["result"] for _ in range(3)]
+        assert [answer["isError"] for answer in answers] == [False, False, True] and "RATE_LIMITED" in answers[-1]["content"][0]["text"]
+        assert http.get("/api/restaurants?query=dosa", headers=headers).status_code == 429
+        assert http.get("/api/cart", headers=headers).status_code == 200
+
+
+def test_a_request_nobody_honest_sends_is_refused_before_it_costs_anything(shop):
+    http, *_ = shop
+    big = ("{" + ",".join(f'"{n}":1' for n in range(20_000)) + "}").encode()
+    for path in ("/api/eval/token", "/api/login", "/api/chat", "/mcp", "/register"):
+        assert http.post(path, content=big, headers={"Content-Type": "application/json"}).status_code == 413, path
+    many = http.post("/api/eval/token", json={str(n): 1 for n in range(3000)})
+    assert many.status_code == 422 and len(many.json()["detail"]) == 20
+
+
+def test_a_request_never_waits_for_a_second_connection_while_it_holds_one(shop):
+    """40 at once from one person froze the site for 30 seconds. Every address is tried with room for one connection only."""
+    http, _, asha, friend, ids, bodies = shop
+    pool, most, cookies = http.app.state.sessions.kw["bind"].pool, [], dict(asha.http.cookies)
+    event.listen(pool, "checkout", lambda *_: most.append(pool.checkedout()))
+    for method, path in addresses():
+        if path.startswith("/api/") and not path.endswith("/events"):
+            most.clear()
+            browser = friend if path.startswith("/api/groups/") else asha
+            browser.send(method, path.format(**ids | {"friend_id": 0 if method == "DELETE" else ids["friend_id"]}),
+                         None if method in ("GET", "DELETE") else bodies.get(path) if path != "/api/logout" else None,
+                         **({"Origin": None} if path in ("/api/logout", "/api/mcp/token/revoke") else {}))
+            assert max(most, default=0) <= 1, (method, path)
+            asha.http.cookies = cookies  # Signing up answers with a new person's.
+
+
+def test_a_person_follows_a_handful_of_orders_at_a_time(shop, monkeypatch):
+    from app.api import commerce
+
+    monkeypatch.setattr(commerce, "STREAMS_EACH", 1)
+    ravi = Person(shop[0], "Ravi")
+    ravi.send("POST", "/api/cart/items", {"dish_id": "D0001", "quantity": 1})
+    bill = ravi.send("POST", "/api/orders/preview").json()
+    order = ravi.send("POST", "/api/orders", {"confirmation_id": bill["confirmation_id"]}).json()["order_id"]
+    with ravi.http.stream("GET", f"/api/orders/{order}/events") as first:
+        lines = first.iter_lines()  # Kept, because throwing it away would end the stream.
+        assert first.status_code == 200 and next(lines)
+        assert ravi.http.get(f"/api/orders/{order}/events").status_code == 429
+
+
 def test_a_limit_survives_another_callers_clean_up():
     """Everyone clears old rows away. A row that is being counted right now must not vanish under the counter."""
     with database() as url:

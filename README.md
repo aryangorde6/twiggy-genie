@@ -168,7 +168,7 @@ Every refusal has the form `{"error": {"code": "...", "message": "..."}}`. It ar
 | The confirmation | `CONFIRMATION_REQUIRED`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_USED`, `DECLINED`, `CART_CHANGED`, `CART_EMPTY` |
 | The order | `CANNOT_CANCEL` |
 | Picking in a group order | `GROUP_CLOSED` (the host has the bill open, has ordered or has called it off), `OVER_LIMIT` |
-| The request | `INVALID_INPUT`, `INTERNAL_ERROR` |
+| The request | `INVALID_INPUT`, `INTERNAL_ERROR`, `RATE_LIMITED` (more than 120 searches in a minute) |
 | Only in Genie's chat | `AVOIDED_IN_CHAT` (you said "no paneer"), `CANCELLATION_REQUIRED` (you haven't asked to cancel) |
 
 ## Run it locally

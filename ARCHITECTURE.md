@@ -326,7 +326,7 @@ The web page follows an order over server-sent events. Each connection starts wi
 - **`/mcp`** accepts only bearer tokens, checks the Host header, and removes the credentials before passing the request on.
 - **The page** has a strict content security policy with no inline code. All text is added as text, never as HTML, because restaurant descriptions are hostile input. `/docs` is the one page that loads files from elsewhere: two, of an exact version, and the browser refuses them if a single byte changes.
 - **A group's link** is 16 random bytes and works for twelve hours. A friend's cookie holds 32 more, stored as a hash. The link can't show an address, a budget or an allergy.
-- **Rate limits** cover sign-up, login, codes, test tokens, connecting an app, group orders, chat and order tracking. On top of that, `/mcp` and the API take 600 requests a minute from one shopper and 1,800 from one network address. These two are counted in memory, because a database row for every tool call would cost more than the call.
+- **Rate limits** cover sign-up, login, codes, test tokens, connecting an app, group orders, chat and order tracking. On top of that, `/mcp` and the API take 600 requests a minute from one shopper and 1,800 from one network address. Searches are the only request that costs real work, so they have a lower limit of their own. These are counted in memory, because a database row for every tool call would cost more than the call. A request may hold 64,000 bytes, and a person can follow ten orders at a time.
 - **Inputs** are size-limited and typed. Unknown fields are refused.
 - **The logs** hold no search, message, email, password, token, link or bill id.
 - **What there is nothing of:** no file uploads, no webhooks coming in, no JSON web tokens (tokens are random and looked up), no source maps, because there is no build step, and no request to an address that a visitor gave us.
@@ -371,7 +371,7 @@ One small server in Mumbai with three containers: Caddy for HTTPS, the app, and 
 - **Allergies are only as good as the data**: seven tags and the dish's name. When a shopper names something else, the bill says it can't be fully checked.
 - **Accounts are basic.** There is no email check and no password reset. The second step has no spare codes: the key that was shown is the way back in.
 - **There are no database migrations.** New tables and the row rules are set up at every start, but a change to an existing table would need one.
-- **Old chats, expired confirmations and apps that nobody uses any more are not cleaned up.**
+- **Old chats of people with an account are kept.** Once a day the server forgets test shoppers and guests whose last token has ended, expired bills, and apps that nobody uses (`deploy/clean-up.sql`).
 - **Apps introduce themselves by registering.** The newest way, a document at the app's own address, isn't supported yet. Apps that know both fall back to registering.
 - **No payments.** The total is the price of the items, without fees or taxes.
 

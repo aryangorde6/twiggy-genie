@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app import auth
 from app.agent import policy, store
 from app.agent.loop import Genie
-from app.api.accounts import Database, Id, Shopper, client_ip
+from app.api.accounts import Database, Id, Shopper, client_ip, limit
 from app.rows import act_for
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -49,7 +49,7 @@ class ChatResponse(StreamingResponse):
                 await asyncio.shield(asyncio.to_thread(self.genie.finish))
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[limit("chat-address", 200)])
 def chat(body: ChatRequest, request: Request, uid: Shopper):
     if request.state.token_kind == "mcp":
         # A "yes" typed here orders. It has to come from the shopper's own browser, not from whoever holds a token.

@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route, request_response
 
 from app import auth
-from app.api.accounts import CurrentUser, Id, Payload, client_ip
+from app.api.accounts import Id, Payload, Person, client_ip
 from app.connect import CHALLENGE, PER_MINUTE, SCOPE, App, Connections, origin, returns_to
 
 router = APIRouter(prefix="/api", tags=["connect"])
@@ -63,7 +63,8 @@ def _limited(action: str, handler):
     async def handle(request: Request) -> Response:
         def allowed() -> bool:
             with request.app.state.sessions.begin() as db:
-                return auth.allow_request(db, client_ip(request), action, PER_MINUTE)
+                return (auth.allow_request(db, client_ip(request), action, PER_MINUTE)
+                        and (action != "register" or auth.allow_request(db, client_ip(request), "register-hour", 120, 3600)))
 
         if not await asyncio.to_thread(allowed):
             return JSONResponse({"error": "temporarily_unavailable"}, 429, {"Retry-After": "60"})
@@ -128,7 +129,7 @@ def who_is_asking(client_id: str, redirect_uri: str, request: Request):
 
 
 @router.post("/connect")
-def answer(body: Answer, request: Request, uid: CurrentUser):
+def answer(body: Answer, request: Request, uid: Person):
     """Only the signed-in person on Twiggy's own page gets here. A token can't hand out another token."""
     connections, app, address = _known(request, body.client_id, body.redirect_uri)
     if not body.allow:
@@ -137,12 +138,12 @@ def answer(body: Answer, request: Request, uid: CurrentUser):
 
 
 @router.get("/connections")
-def connected_apps(request: Request, uid: CurrentUser):
+def connected_apps(request: Request, uid: Person):
     return {"connections": _connections(request).list_for(uid)}
 
 
 @router.post("/connections/{connection_id}/disconnect")
-def disconnect(connection_id: Id, request: Request, uid: CurrentUser):
+def disconnect(connection_id: Id, request: Request, uid: Person):
     if not _connections(request).disconnect(uid, connection_id):
         raise HTTPException(404, "This app is not connected.")
     return {"ok": True}

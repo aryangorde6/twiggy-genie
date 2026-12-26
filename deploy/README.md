@@ -8,6 +8,7 @@ One small server (AWS t4g.small, Mumbai) runs three containers: Caddy for HTTPS,
 | `compose.yaml`, `Caddyfile` | The three containers and how they reach each other |
 | `genie.env` | Which model to use and in which regions. No secrets |
 | `release.sh` | Puts the last commit on the server |
+| `clean-up.sql` | Forgets, once a day, the test shoppers, guests, bills and apps that nobody can use any more |
 | `app-role.sh` | Gives the app a database role of its own, which is not a superuser. `release.sh` runs it on the server |
 
 **No secret is stored in this repository or typed by hand.** The server signs in to the model with its own role, which may call that one model and be managed through AWS Systems Manager for releases. The database passwords and the secret behind the log-in codes are made on the server, in `/srv/genie/.env`, and stay there. Keep that secret when you move the server: without it nobody's authenticator app works any more.

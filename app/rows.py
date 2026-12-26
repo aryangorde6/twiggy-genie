@@ -6,6 +6,7 @@ key it holds: a token's hash, a group's link, or the email that is logging in. S
 """
 
 import logging
+from hashlib import sha256
 
 from sqlalchemy import Connection, func, select
 from sqlalchemy.orm import Session
@@ -28,11 +29,19 @@ SHARED = {"restaurants", "dishes", "apps", "rate_windows", "daily_calls"}
 
 
 def protect(connection: Connection) -> None:
-    """Runs at every start, so a changed rule needs no migration."""
+    """Runs at every start, so a changed rule needs no migration. Tables whose rule is in place are left alone,
+    because changing one locks it, and another copy of the app may be serving people."""
+    in_place = {(table, version) for table, version in connection.exec_driver_sql(
+        "SELECT c.relname, obj_description(p.oid, 'pg_policy') FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid "
+        "WHERE c.relrowsecurity AND c.relforcerowsecurity")}
     for table, rule in RULES.items():
+        version = sha256(rule.encode()).hexdigest()
+        if (table, version) in in_place:
+            continue
         for statement in (
             f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY", f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY",
             f"DROP POLICY IF EXISTS own_rows ON {table}", f"CREATE POLICY own_rows ON {table} USING ({rule})",
+            f"COMMENT ON POLICY own_rows ON {table} IS '{version}'",
         ):
             connection.exec_driver_sql(statement)
     if connection.exec_driver_sql("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user").scalar():
