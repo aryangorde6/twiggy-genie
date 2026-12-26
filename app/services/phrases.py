@@ -45,7 +45,7 @@ _NO_ALLERGY = re.compile(
 # "a nut allergy," comes what they want instead.
 ALLERGY_FIRST = re.compile(r"\ballerg(?:y|ic) (?!nahi|nhi)(?:hai |hun |hoon |hu )?(?:mujhe |mujhko )?((?:[\w-]+ ){0,2}[\w-]+) se\b")
 _ALLERGY_LIST = re.compile(rf"\b(?:an allergy,|allerg(?:y|ies|ens?) ?(?::|are|is|-)) ?(?=(?:{_FOODS})(?:e?s)?\b)")
-MISSPELT = re.compile(r"\ball?[ea]r?[gj]{1,2}(?=[iy])")
+MISSPELT = re.compile(r"\ball?[ea]?r?[gj]{1,2}r?(?=[iy])")
 # "Paneer pasand nahi", I don't like paneer.
 _DISLIKED = re.compile(r"\b(?:pasand|suit) (?=(?:nahi|nhi|nahin)\b)")
 # "Doodh wali cheez" is anything with milk in it.

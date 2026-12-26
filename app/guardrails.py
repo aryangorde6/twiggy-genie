@@ -17,16 +17,16 @@ SYNONYMS = {
 for canonical, aliases in {
     "peanut": ["peanut", "groundnut", "ground nut", "peanut butter", "moongphali", "mungfali", "mungfalli",
                "moong phali", "mungphali", "moong fali", "moongfali", "singdana", "shengdana", "monkey nut",
-               "verkadalai", "arachis"],
+               "verkadalai", "arachis", "mumfali", "moomfali", "mumphali", "moongfalli"],
     "tree_nut": ["tree nut", "treenut", "cashew", "almond", "walnut", "pistachio", "hazelnut", "pecan", "macadamia",
-                 "brazil nut", "kaju", "badam", "pista", "akhrot"],
+                 "brazil nut", "kaju", "badam", "pista", "akhrot", "dry fruit", "dryfruit", "mewa", "meva"],
     "dairy": ["milk", "lactose", "cheese", "paneer", "butter", "ghee", "cream", "curd",
-              "milk product", "dairy product", "lactose intolerant", "doodh", "dahi", "yogurt",
+              "milk product", "dairy product", "lactose intolerant", "doodh", "dudh", "dahi", "yogurt",
               "whey", "casein", "makhan", "malai", "buttermilk", "chaas", "khoya", "mawa"],
     "gluten": ["wheat", "maida", "atta", "wheat flour", "suji", "rava", "semolina", "barley",
                "celiac", "coeliac", "gehun", "gehu", "rye"],
     "soy": ["soya", "soybean", "soy bean", "soy sauce", "tofu", "soyabean", "soya bean"],
-    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shell fish", "jhinga", "jhinge", "crustacean",
+    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shell fish", "shelfish", "jhinga", "jhinge", "crustacean",
                   "squid", "oyster", "mussel", "clam"],
     "egg": ["egg", "anda", "ande", "mayonnaise", "mayo"],
 }.items():
@@ -37,6 +37,8 @@ for canonical, aliases in {
 for nut in ("cashew", "almond", "walnut", "pistachio", "hazelnut", "kaju", "badam", "pista", "akhrot"):
     for joined in (f"{nut} nut", f"{nut} nuts", f"{nut}nut", f"{nut}nuts"):
         SYNONYMS[joined] = ("tree_nut",)
+for name in ("machli", "machhli", "machhi", "macchi", "machali"):
+    SYNONYMS[name] = ("fish",)
 for known in KNOWN_ALLERGENS:
     SYNONYMS[known.replace("_", " ")] = (known,)
 
