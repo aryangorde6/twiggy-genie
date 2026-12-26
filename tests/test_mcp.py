@@ -102,6 +102,22 @@ def test_every_refusal_reaches_an_app_that_checks_answers_against_the_schema(liv
         assert json.loads(refusal["content"][0]["text"])["error"]["message"]
 
 
+def test_a_dummy_argument_does_not_keep_an_app_from_the_bill(live):
+    """Some apps send a "random_string" to every tool that takes nothing. Emptying a cart stays strict."""
+    http, _ = live
+    headers = {"Authorization": f"Bearer {eval_token(http)}", "Accept": "application/json, text/event-stream"}
+
+    def call(name, **arguments):
+        payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+        return json.loads(http.post("/mcp", headers=headers, json=payload).json()["result"]["content"][0]["text"])
+
+    call("add_to_cart", dish_id="D0001")
+    assert call("view_cart", user_id=None)["total"] == 343 and call("get_my_profile", dummy="")["budget"]
+    assert call("preview_order", random_string="x")["confirmation_id"]
+    for name, argument in (("clear_cart", "dish_id"), ("preview_order", "deliver_to")):
+        assert call(name, **{argument: "D0001"})["error"]["code"] == "INVALID_INPUT" and call("view_cart")["items"]
+
+
 def test_a_question_about_templates_gets_an_empty_list(live):
     """There are none, but apps ask, and some show a missing answer as a fault."""
     http, _ = live

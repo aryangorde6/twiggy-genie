@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterator
 from datetime import timedelta
 from ipaddress import ip_address, ip_network
@@ -44,8 +45,26 @@ class Payload(BaseModel):
 class EvalProfile(Payload):
     city: City
     diet: Diet
-    allergens: Allergens
+    allergens: Allergens = Field(default_factory=list)
     budget: Budget = 500
+
+    @field_validator("diet", mode="before")
+    @classmethod
+    def spelling(cls, value):
+        """The brief itself writes "non-veg" in one place and "nonveg" in another."""
+        name = re.sub(r"[\W_]+", "", value.casefold()) if isinstance(value, str) else value
+        return {"vegetarian": "veg", "nonvegetarian": "nonveg"}.get(name, name)
+
+    @field_validator("allergens", "budget", mode="before")
+    @classmethod
+    def left_out(cls, value, info):
+        """39 of the 40 sample profiles have no budget, so a script may well send null."""
+        if info.field_name == "allergens":
+            return [] if value is None else [value] if isinstance(value, str) else value
+        if value is None:
+            return 500
+        whole = isinstance(value, (str, float)) and re.fullmatch(r"(\d{1,6})(?:\.0+)?", str(value))
+        return int(whole[1]) if whole else value
 
 
 class Login(Payload):

@@ -225,9 +225,12 @@ class Genie(Shortcuts):
         yield from self.show_preview((yield from self.tool("preview_order")), lead=f"{lead} " if lead else "")
         return None
 
+    def _read(self, name: str, **args) -> dict:
+        """Look something up for the rules and the prompt. Not a step the model took."""
+        return call_tool(self.sessions, self.turn.user_id, name, args)
+
     def _cart(self) -> dict:
-        """What is in the cart now, read for the rules and the prompt. Not a step the model took."""
-        return call_tool(self.sessions, self.turn.user_id, "view_cart", {})
+        return self._read("view_cart")
 
     def _dishes(self, wanted: dict[str, int]) -> list[dict]:
         with self.sessions() as db:
@@ -260,7 +263,7 @@ class Genie(Shortcuts):
                 return common.error("CONFIRMATION_REQUIRED")
             args = {"confirmation_id": self.turn.previous_preview}
         if name == "cancel_order" and not policy.wants_cancel(self.turn.message):
-            return common.error("CANCELLATION_REQUIRED", "Ask me to cancel an order first.")
+            return common.error("CANCELLATION_REQUIRED", 'To cancel your order, say "cancel my order".')
         if name == "add_allergy":
             names = set(normalize_allergens([str(args.get("allergen", ""))[:40]]))
             if not names or not names <= set(self.declared):
@@ -280,6 +283,9 @@ class Genie(Shortcuts):
         result = self._run(name, args)
         ms = round((perf_counter() - start) * 1000, 2)
         public = policy.clean(result)
+        if name == "place_order" and result.get("status") == "PLACED":
+            # Kept before anything is sent, so a dropped connection can't hide that dinner is on its way.
+            self.details["order_status"] = public
         yield event("tool_result", name=name, result=public, milliseconds=ms)
         if "error" in result:
             yield event("guardrail", **public["error"])
@@ -374,7 +380,7 @@ class Genie(Shortcuts):
             none = "Koi safe option nahi mila." if self.hindi else "No safe alternative fits these limits."
             yield from self.say(f"{reason} {none}")
             return
-        yield from self.offer(dishes)
+        yield from self.offer([{**dish, "quantity": self._portions()} for dish in dishes])
         label = "Paas ke safe option" if self.hindi else "Closest safe options"
         yield from self.say(f"{reason} {label}:\n{basic._listing(dishes)}")
 
@@ -511,7 +517,7 @@ class Genie(Shortcuts):
             return
         if (yield from self._empty()):
             return
-        if (yield from self._usual(profile["usual"])):
+        if (yield from self._usual(profile)):
             return
         if (yield from self._with_friends()):
             return
@@ -617,7 +623,9 @@ class Genie(Shortcuts):
             found = found or bool(result.get("restaurants"))
             if name == "search_restaurants" and result.get("restaurants") == []:
                 yield event("guardrail", code="NO_SAFE_MATCH", message=result["note"])
-                if first_miss and not found:
+                # "The first one and a coke": the drink isn't sold, but the dish still goes into the cart.
+                picks_too = self.options() and policy.points_at_the_list(self.turn.message)
+                if first_miss and not found and not picks_too:
                     # The first search used the shopper's own words, so its reason answers them.
                     yield from self.no_match(
                         {**first_miss, "alternatives": first_miss["alternatives"] or result["alternatives"]}, profile)

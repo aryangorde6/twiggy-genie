@@ -90,6 +90,11 @@ _PICK = re.compile(
 )
 
 
+def points_at_the_list(text: str) -> bool:
+    """"The first one and a coke" picks from the list and wants something else besides."""
+    return bool({word for word in _PLACES if word.isalpha()} & set(re.findall(r"[a-z]+", text.casefold())))
+
+
 _SUPERLATIVES = {"price": "cheapest|sabse sast[aei]", "eta_minutes": "fastest|quickest|sabse jaldi",
                  "spice_level": "mildest|least spicy|sabse kam (?:teekh[aei]|spicy)"}
 _MOST = re.compile(

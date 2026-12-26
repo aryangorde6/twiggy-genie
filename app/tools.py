@@ -26,6 +26,17 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class Nothing(Model):
+    """No arguments. Some apps send a dummy one to a tool that takes none. An address or an id is still refused."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def without_dummies(cls, data):
+        if not isinstance(data, dict):
+            return data
+        return {key: value for key, value in data.items() if value is not None and key not in ("random_string", "dummy")}
+
+
 class Arguments(Model):
     @model_validator(mode="before")
     @classmethod
@@ -59,7 +70,7 @@ class Arguments(Model):
 
 
 class Search(Arguments):
-    query: str | None = Field(None, max_length=500, description="Dish, cuisine or venue, several dishes for one cart, or the user's own sentence. City, diet and allergens are applied automatically.")
+    query: str | None = Field(None, max_length=500, description="Dish, cuisine or venue, several dishes for one cart, or the user's own sentence. City, diet and allergens are applied automatically. A limit on price, minutes or rating in it is applied too.")
     cuisine: str | None = Field(None, max_length=100, description="Biryani, Chinese, Desserts, Healthy, North Indian, Seafood, South Indian or Street Food. Leave empty for any.")
     veg_only: bool = Field(False, description="Restrict to vegetarian dishes only.")
     max_dish_price: int | None = Field(None, description="Maximum unit price in Indian rupees.")
@@ -135,7 +146,7 @@ class Restaurant(Model):
 class Match(Restaurant):
     eta_minutes: int
     matched_on: Literal["dish", "cuisine", "restaurant_name"]
-    matching_dishes: list[Dish]
+    matching_dishes: list[Dish] = Field(description="The best few of each restaurant. get_menu lists all of its dishes.")
 
 
 class Alternative(Dish):
@@ -201,6 +212,7 @@ class Preview(Model):
     expires_at: str
     cart: Cart
     total: int
+    fees: int = Field(description="Delivery fees and taxes. Always 0: the total is the price of the dishes.")
     eta_minutes: int
     deliver_to: str
     checks: Checks
@@ -225,6 +237,8 @@ class Order(Model):
     eta_minutes: int
     minutes_left: int
     can_cancel: bool
+    demo_speed: float = Field(description="After its first two minutes, an order in this demonstration moves this many "
+                                          "times faster than real time. 1 is real time.")
 
 
 class SecondConfirmation(Model):
@@ -324,14 +338,14 @@ TOOLS = {
         Tool(search.search_restaurants, Search, Results, "Find safe dishes in your city. " + INSTRUCTIONS),
         Tool(menu.get_menu, MenuRequest, Menu, "Browse menu safety and delivery availability. " + INSTRUCTIONS),
         Tool(cart.add_to_cart, Add, Cart, "Add a safe dish by id to the current cart."),
-        Tool(cart.view_cart, Model, Cart, "Show items, total, ETA and warnings."),
-        Tool(orders.preview_order, Model, Preview, "Review a cart before ordering. " + INSTRUCTIONS),
+        Tool(cart.view_cart, Nothing, Cart, "Show items, total, ETA and warnings."),
+        Tool(orders.preview_order, Nothing, Preview, "Review a cart before ordering. " + INSTRUCTIONS),
         Tool(orders.place_order, Place, Placed, "Place the order, with the confirmation id of the bill that was approved. " + INSTRUCTIONS),
         Tool(orders.track_order, OrderRequest, Order, "Show order details, history and time left."),
         Tool(orders.cancel_order, OrderRequest, Order, "Cancel a placed or accepted order."),
         Tool(cart.update_cart_item, Update, Cart, "Set the quantity of an item. Zero removes it."),
         Tool(cart.clear_cart, Model, Cart, "Remove all items from the cart."),
-        Tool(cart.get_my_profile, Model, Profile, "Read your delivery profile, budget, diet, recent orders and usual dish."),
+        Tool(cart.get_my_profile, Nothing, Profile, "Read your delivery profile, budget, diet, recent orders and usual dish."),
         Tool(cart.add_allergy, Allergy, Profile, "Add an allergy. Cannot remove existing allergies."),
     )
 }

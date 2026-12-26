@@ -2,8 +2,10 @@
 
 import pytest
 
-from app.agent import policy, prompts
+from app.agent import policy, prompts, store
 from app.agent.llm import Reply, ScriptedModel
+from app.agent.loop import Genie
+from app.config import Settings
 from app.models import User
 from app.services.cart import add_to_cart, view_cart
 from tests.test_genie import count_orders, data, prepare, run
@@ -449,3 +451,106 @@ def test_an_argument_no_tool_takes_is_dropped(sessions):
     search = Reply(tool="search_restaurants", arguments={"query": "dosa", "city": "Bengaluru"})
     _, events = run(sessions, ScriptedModel([search, Reply(text="Two dosas.")]), "what is there")
     assert not data(events, "guardrail") and data(events, "text")[-1]["text"] == "Two dosas."
+
+
+# Found by independent reviewers before submitting
+
+
+def test_make_it_two_only_counts_as_the_whole_message(sessions):
+    """"Swap the dosa for vada and make it two" doubled the dosa, and so did "don't make it two"."""
+    put(sessions, ("D0001", 1))
+    run(sessions, ScriptedModel([change(("D0001", 0), ("D0006", 2))]), "swap the masala dosa for medu vada and make it two")
+    assert cart(sessions) == {"Medu Vada": 2}
+    run(sessions, ScriptedModel([Reply(text="Okay, it stays at two.")]), "don't make it three")
+    assert cart(sessions) == {"Medu Vada": 2}
+
+
+@pytest.mark.parametrize("said", ["do kar do", "2 kar do", "isko do kar do", "do plate kar do", "दो कर दो"])
+def test_make_it_two_in_hinglish_under_a_bill(sessions, said):
+    _, events = run(sessions, ScriptedModel([]), said, prepare(sessions))
+    assert cart(sessions) == {"Mysore Masala Dosa": 2} and data(events, "preview")
+
+
+def test_two_kar_do_under_a_list_is_the_second_dish(sessions):
+    chat, events = run(sessions, Picky(), "dinner")
+    run(sessions, ScriptedModel([]), "2 kar do", chat)
+    assert cart(sessions) == {data(events, "dishes")[0]["dishes"][1]["name"]: 1}
+
+
+def test_a_number_that_answers_a_question_is_not_a_pick(sessions):
+    """"How many people?" "3" put the third dish of an older list in the cart."""
+    chat, _ = run(sessions, Picky(), "dinner")
+    run(sessions, ScriptedModel([Reply(text="How many people is the lunch for?")]), "it is lunch for my office", chat)
+    model = ScriptedModel([Reply(text="For three, then.")])
+    run(sessions, model, "2", chat)
+    assert model.requests and not cart(sessions)
+
+
+def test_a_pick_from_a_swap_list_replaces_the_old_dish(sessions):
+    put(sessions, ("D0001", 1))
+    chat, _ = run(sessions, Picky(), "i want something else instead of the dosa, what is there")
+    model = ScriptedModel([change(("D0001", 0), ("D0006", 1))])
+    run(sessions, model, "the second one", chat)
+    assert model.requests and cart(sessions) == {"Medu Vada": 1}
+
+
+def test_a_pick_beside_something_nobody_sells_is_not_lost(sessions):
+    chat, events = run(sessions, Picky(), "dinner")
+    first = data(events, "dishes")[0]["dishes"][0]
+    miss = Reply(tool="search_restaurants", arguments={"query": "coke"})
+    run(sessions, ScriptedModel([miss, miss, change((first["id"], 1), message="Nobody sells cola.")]), "the first one and a coke", chat)
+    assert cart(sessions) == {first["name"]: 1}
+
+
+def test_the_closest_dish_keeps_the_number_of_people(sessions):
+    with sessions.begin() as db:
+        db.get(User, 1).city, db.get(User, 1).budget = "Delhi", 5000
+    miss = Reply(tool="search_restaurants", arguments={"query": "momos"})
+    chat, _ = run(sessions, ScriptedModel([miss, miss]), "momos for 5")
+    run(sessions, ScriptedModel([]), "the first one", chat)
+    assert list(cart(sessions).values()) == [5]
+
+
+def test_an_allergen_inside_a_dish_is_never_denied(sessions):
+    put(sessions, ("D0010", 1))
+    _, events = run(sessions, ScriptedModel([]), "remove the peanuts")
+    assert "is made with peanuts" in data(events, "text")[0]["text"] and cart(sessions)
+    run(sessions, ScriptedModel([]), "remove the lemon rices")
+    assert not cart(sessions)
+
+
+def eat(sessions, *dishes):
+    put(sessions, *dishes)
+    chat, _ = run(sessions, ScriptedModel([]), "show my bill")
+    _, events = run(sessions, ScriptedModel([]), "yes", chat)
+    assert data(events, "order_status")
+
+
+def test_the_usual_only_when_they_ask_for_it(sessions):
+    for _ in range(2):
+        eat(sessions, ("D0001", 1))
+    for said in ("not my usual today, something new", "I don't want my usual", "what's my usual?", "wahi wala nahi, kuch naya"):
+        model = ScriptedModel([Reply(text="Sure.")])
+        run(sessions, model, said)
+        assert model.requests and not cart(sessions), said
+    run(sessions, ScriptedModel([]), "my usual for two")
+    assert cart(sessions) == {"Mysore Masala Dosa": 2}
+
+
+def test_repeat_my_last_order_brings_all_of_it(sessions):
+    """It used to bring the dish ordered most often, and dropped the others."""
+    for _ in range(2):
+        eat(sessions, ("D0001", 1))
+    eat(sessions, ("D0006", 1), ("D0010", 2))
+    run(sessions, ScriptedModel([]), "repeat my last order")
+    assert cart(sessions) == {"Medu Vada": 1, "Lemon Rice (Regular)": 2}
+
+
+def test_an_order_is_remembered_when_the_connection_drops(sessions):
+    chat = prepare(sessions)
+    turn = store.begin_turn(sessions, 1, chat, "yes", 100)
+    genie = Genie(sessions, ScriptedModel([]), Settings(), turn, "")
+    next(event for event in genie.stream() if event["event"] == "tool_result")
+    genie.finish()
+    with sessions() as db:
+        assert store.history(db, 1, chat)[-1]["details"]["order_status"]["status"] == "PLACED"

@@ -114,6 +114,8 @@ export function orderBody(order) {
       !isFinal(order) && h("p", { class: "left" }, h("b", {}, String(order.minutes_left)), ` ${order.minutes_left === 1 ? "minute" : "minutes"} left`)),
     h("p", {}, `${order.restaurant_name}, to ${order.deliver_to}`),
     order.status !== "CANCELLED" && road(order, times),
+    order.demo_speed > 1 && !isFinal(order) && h("p", { class: "quiet" },
+      `A demonstration: after two minutes the kitchen runs ${order.demo_speed} times faster than real time.`),
     itemLines(order.items, order.total),
   ];
 }

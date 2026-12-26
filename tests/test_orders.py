@@ -9,7 +9,7 @@ from app.agent.policy import clean
 from app.models import Dish, Order, OrderEvent, OrderItem, Restaurant
 from app.services import common
 from app.services.cart import add_allergy, add_to_cart, clear_cart, update_cart_item, view_cart
-from app.services.orders import cancel_order, place_order, preview_order, track_order
+from app.services.orders import cancel_order, place_order, preview_order, seconds_to_next_stage, track_order
 
 T0 = datetime(2026, 12, 22, 10, tzinfo=UTC)
 
@@ -294,3 +294,23 @@ def test_order_details_survive_cart_and_profile_changes(db, make_user):
         assert result["restaurant_id"] == "R001" and result["restaurant_name"] == "Chaat Hub 1"
         assert result["items"] == cart["items"]
         assert result["deliver_to"] == "Bengaluru centre"
+
+
+def test_a_fast_kitchen_still_leaves_two_minutes_to_cancel(db, make_user, monkeypatch):
+    """Somebody who tries the live link has five minutes, and never saw an order leave the kitchen."""
+    monkeypatch.setattr(config, "settings", config.Settings(kitchen_speed=12))
+    start, passed = datetime(2026, 12, 26, 12, tzinfo=UTC), [0]
+    monkeypatch.setattr(common, "now", lambda: start + timedelta(seconds=passed[0]))
+    user = make_user(budget=1000)
+    add_to_cart(db, user.id, "D0001")
+    order = place_order(db, user.id, preview_order(db, user.id)["confirmation_id"])
+    assert (order["eta_minutes"], order["demo_speed"]) == (40, 12)
+    first, left = {}, 40
+    for passed[0] in range(320):
+        now = track_order(db, user.id, order["order_id"])
+        first.setdefault(now["status"], passed[0])
+        assert now["can_cancel"] == (passed[0] < 120) and now["minutes_left"] <= left
+        left = now["minutes_left"]
+        if (wait := seconds_to_next_stage(db, user.id, order["order_id"])) and passed[0] == 130:
+            assert round(wait) == 30
+    assert first == {"PLACED": 0, "ACCEPTED": 60, "PREPARING": 120, "OUT_FOR_DELIVERY": 160, "DELIVERED": 310} and left == 0

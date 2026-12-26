@@ -115,6 +115,7 @@ def _shown(user: User, snapshot: CartSnapshot, confirmation: Confirmation) -> di
         "expires_at": confirmation.expires_at.isoformat(),
         "cart": snapshot.summary(user),
         "total": snapshot.total,
+        "fees": 0,
         "eta_minutes": snapshot.eta_minutes,
         "deliver_to": user.address_text,
         "checks": {
@@ -280,12 +281,27 @@ def _milestones(order: Order) -> list[tuple[str, int]]:
     ]
 
 
+# Somebody trying the live link has five minutes, and dinner takes forty. KITCHEN_SPEED=12 delivers it in about
+# five. The first two minutes always take two, so there is time to cancel.
+_REAL_MINUTES = 2
+
+
+def _planned(minutes: float) -> float:
+    """When a point of the order's plan comes, in real minutes."""
+    return min(minutes, _REAL_MINUTES) + max(0, minutes - _REAL_MINUTES) / config.settings.kitchen_speed
+
+
+def _reached(minutes: float) -> float:
+    """How far the plan has come after so many real minutes."""
+    return min(minutes, _REAL_MINUTES) + max(0, minutes - _REAL_MINUTES) * config.settings.kitchen_speed
+
+
 def seconds_to_next_stage(db: Session, user_id: int, order_id: str) -> float | None:
     order = db.get(Order, (user_id, order_id))
     if order is None or order.cancelled_at:
         return None
     passed = (common.now() - order.placed_at).total_seconds()
-    later = (minutes * 60 / config.settings.sim_speed - passed for _, minutes in _milestones(order))
+    later = (_planned(minutes) * 60 / config.settings.sim_speed - passed for _, minutes in _milestones(order))
     return next((seconds for seconds in later if seconds > 0), None)
 
 
@@ -295,9 +311,9 @@ def _tracking(order: Order, at: datetime) -> dict:
     speed = config.settings.sim_speed
     history = []
     cutoff = order.cancelled_at or max(at, order.placed_at)
-    elapsed_minutes = (cutoff - order.placed_at).total_seconds() * speed / 60
+    elapsed_minutes = _reached((cutoff - order.placed_at).total_seconds() * speed / 60)
     for status, minutes in _milestones(order):
-        timestamp = order.placed_at + timedelta(minutes=minutes / speed)
+        timestamp = order.placed_at + timedelta(minutes=_planned(minutes) / speed)
         if timestamp <= cutoff:
             # Datetimes round to microseconds. A reached milestone also sets
             # the minimum elapsed time for the countdown at fractional speeds.
@@ -315,6 +331,7 @@ def _tracking(order: Order, at: datetime) -> dict:
         "eta_minutes": eta,
         "minutes_left": 0 if order.cancelled_at else remaining,
         "can_cancel": status in ("PLACED", "ACCEPTED"),
+        "demo_speed": config.settings.kitchen_speed,
     }
 
 

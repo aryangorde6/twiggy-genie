@@ -43,6 +43,15 @@ def test_eval_contract_fresh_profile_and_bounds(live):
         {"budget": 100001}, {"user_id": 123}, {"address_text": "Another address"},
     ]:
         assert http.post("/api/eval/token", json=PROFILE | patch).status_code == 422
+    # What a test script may well send. Without a token it could not run a single task.
+    for patch, diet in [({"budget": None}, "eggetarian"), ({"budget": "500"}, "eggetarian"), ({"budget": 500.0}, "eggetarian"),
+                        ({"allergens": None}, "eggetarian"), ({"allergens": "peanut"}, "eggetarian"), ({"diet": "Jain"}, "jain"),
+                        ({"diet": "non-veg"}, "nonveg"), ({"diet": "Vegetarian"}, "veg"), ({"diet": "Non-Vegetarian"}, "nonveg")]:
+        response = http.post("/api/eval/token", json=PROFILE | patch)
+        assert response.status_code == 200, patch
+        with sessions() as db:
+            user = db.get(User, db.get(ApiToken, auth.token_hash(response.json()["token"])).user_id)
+            assert user.diet == diet and user.budget == 500
     for budget in [1, 100000]:
         data = PROFILE | {"budget": budget, "allergens": ["x" * 40] * 20}
         assert http.post("/api/eval/token", json=data).status_code == 200
