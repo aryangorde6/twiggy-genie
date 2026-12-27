@@ -1,5 +1,6 @@
 """Sentences that independent reviewers and other assistants tried, and that were read wrongly before."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -7,10 +8,11 @@ from pathlib import Path
 import pytest
 
 from app.agent import policy
-from app.agent.llm import ScriptedModel
+from app.agent.llm import ModelUnavailable, Reply, ScriptedModel
 from app.agent.preferences import exclusions, mentions_allergies
 from app.guardrails import normalize_allergens, unknown_allergens
 from app.hindi import to_latin
+from app.models import CartItem, Order
 from app.services.cart import add_to_cart
 from app.services.phrases import parse
 from app.services.search import search_restaurants
@@ -242,6 +244,7 @@ def test_a_long_message_is_read_at_once():
     code = """
 from app.agent import policy, preferences
 from app.hindi import to_latin
+from app.models import CartItem, Order
 from app.services import phrases
 for unit in ("ok", "na", "ha", "please", "haan ji", "order it", "please order", "yes please order", "cancel it", "ok na", "no egg", "egg, ",
              "i'm allergic to ", "because ", "and ", "2 ", "a", "-", ",", " ", "ना ", "हाँ जी "):
@@ -561,3 +564,182 @@ for unit in ("ok", "na", "ha", "please", "haan ji", "order it", "please order", 
 ])
 def test_allergies_the_way_people_say_them(said, saved):
     assert mentions_allergies(to_latin(said)) == saved
+
+
+# What people say under a bill, sorted into yes and not a yes before the first run.
+A_YES = """lets do it|yes thats correct|yea|yes|yes please|yess|yesss|yeah|yeah sure|yep|yup|yeah go ahead|yes go ahead|yes do it|yes order it|yes place it|
+yes, place the order|yes confirm|yes confirm it|confirm|confirm it|confirm my order|confirm the order|please confirm|
+ok confirm|ok yes|ok place the order|ok order it|go ahead|do it|order it|order it now|order now|place order|
+please place the order|please order it|book it|send it|let's do it|proceed|sure go ahead|yes of course|of course yes|
+yes definitely|yes absolutely|yes i do|yes i want it|yes i want this|i confirm|yes i confirm|yes ok|yes that's correct|
+yes that's right|yes looks good|looks good go ahead|all good confirm|perfect order it|alright go ahead|yes thanks|
+yes bro|yes boss|yes sir|yes madam|yes genie|yes genie please|genie place the order|yes now|yes yes|yes plz|
+confirm plz|confirmed|y|yes 👍|yes 👍🏽|yes 🙏🏽|yes 😀|yes 😂|yes 😍|yes ❤️|yes 🔥|yes ✅|yes :)|haan 😂|kar do 👍🏽|oh yes|
+yes again|again yes|yes that's fine|that's all place the order|yes that's all|haan|haa|ha|haan ji|haanji|ji haan|
+haan bilkul|haan pakka|haan bhai|haan bhai kar do|haan yaar|haan haan|haan kar do|haan krdo|haan kr do|haan kar de|
+haan kar dijiye|haan order kar do|haan confirm karo|confirm kar do|confirm krdo|order kar do|order karo|order krdo|
+order place kar do|order confirm karo|book kar do|kar do|kardo|kar do na|kar dijiye|order karo na|order karo na bhai|
+order karo na please|confirm karo na|haan karo|haan karo na|theek hai|thik hai|theek hai kar do|accha kar do|
+chalo kar do|ok kar do|haan yahi chahiye|haan chahiye|haan mujhe chahiye|haan yeh chahiye|haan karna hai|
+haan order karna hai|haan ab bhi chahiye|haan abhi bhi chahiye|haan dobara|dobara haan|phir se haan|haan na|haan boss|
+haan theek hai|mangwa do|manga do|bhej do|jaldi bhej do|jaldi kar do|haan jaldi bhej do|haan jaldi|yes bhaiya|
+haan bhaiya kar do|haan genie|haan genie kar do|haan please|arre haan|arre haan kar do|arre kar do|हाँ|हां जी|जी हाँ|
+हाँ कर दो|हाँ ऑर्डर कर दो|ऑर्डर कर दो|ऑर्डर करो|ऑर्डर करो ना|ऑर्डर बुक कर दो|कंफर्म कर दो|बुक कर दो|ठीक है|अच्छा कर दो|
+चलो कर दो|ओके कर दो|ओके कन्फर्म|यस|यस प्लीज|यस कन्फर्म|यस ऑर्डर कर दो|हाँ यार|हाँ यार कर दो|कर दो यार|कर दो ना|भेज दो|
+मंगा दो|हाँ चाहिए|हाँ मुझे चाहिए|हाँ यह चाहिए|हाँ अब भी चाहिए|हाँ करना है|हाँ ऑर्डर करना है|हाँ यही चाहिए|हाँ दोबारा|
+दोबारा हाँ|फिर से हाँ|हाँ जल्दी भेज दो"""
+NOT_A_YES = """theek hai na|thik hai na|theek hai na bhai|confirm hai na|confirm na|confirmed na|order confirm na|order confirmed na|
+sahi hai na|pakka na|ho gaya na|ठीक है ना|ठीक है न|सही है ना|कन्फर्म ना|bro y|ok y|oh y|bhai y|sir y|yaar y|y bro|
+y so costly|ok|okay|okk|k|ok ok|ok fine|ok thanks|ok bhai|oh ok|hmm|hmmm|hmm ok|umm|fine|cool|great|perfect|good|nice|
+awesome|sounds good|all good|alright|done|thanks|acha|accha|👍|👍🏽|👌|🙏|😊|❤️|😂|😂😂|🤣|🔥|✅|💯|🎉|:)|haha|hahaha|ha ha|ha ha ok|
+haha ok|haha ha|lol|lol ok|हा हा|हाहा|अच्छा|ओके|sure|please|hello|genie|hi genie|yes?|haan?|ok?|confirm?|sorry|
+actually|abhi|jaldi|arre|arre yaar|boss|of course|definitely|haan ya na|haan ya nahi|yes or no|yes ya no|
+confirm karo ya na|हाँ या ना|हाँ या नहीं|kar du ya nahi|maybe|no|nope|nooo|no thanks|not now|not yet|don't|don't order|
+please don't order|stop|wait|one second|hold on|later|do it later|order later|confirm later|let me think|
+i changed my mind|never mind|leave it|drop it|too expensive|i don't want it|i do not want it|i do not|i don't|
+i don't want this|i want it later|i want this tomorrow|i want it spicy|i want this without onion|i want it for two|
+i want it cheaper|i want two|i want something else|i want this but less spicy|i do but not now|
+i do want something else|do i want it|do i|what do i do|i confirm later|i confirm with my wife|i confirm nothing|
+yes i do not|yes i do not want it|yes i do but later|yes i want it spicy|yes i want it at 8|yes i want this for two|
+yes i want more|yes i want to change|yes i confirm the address|absolutely not|definitely not|of course not|actually no|
+sorry no|haha no|lol no|hmm no|yes no|no yes|yeah no|yeah right|yes wait|yes but not now|yes later|yes tomorrow|cancel|
+cancel it|cancel kar do|nahi|na|na na|ji na|nahi chahiye|mujhe nahi chahiye|abhi nahi|abhi mat karo|
+abhi order mat karo|mat karo|mat karo na|order mat karo|order mat karo na|confirm na karo|confirm mat karo|
+na confirm karo|order na karo|na karo|na karo na|haan mat karo|haan nahi|haan nahi chahiye|haan mujhe nahi chahiye|
+haan yeh nahi chahiye|haan abhi nahi|haan abhi mat karo|haan karna hai lekin baad mein|haan order nahi karna hai|
+haan order karna hai lekin kal|haan aur chahiye|haan ek aur chahiye|haan do chahiye|haan kuch aur chahiye|
+haan mujhe kuch aur chahiye|haan mujhe coke bhi chahiye|haan jaldi chahiye lekin do|haan chahiye kya|kya haan chahiye|
+haan chahiye lekin kam teekha|haan karna hai kya|haan ruko|haan baad mein|ruko|ek second|baad mein|jaldi mat karo|
+jaldi nahi hai|arre nahi|arre ruko|arre mat karo|toh mat karo|नहीं|नहीं चाहिए|मत करो|अभी नहीं|अभी मत करो|रुको|बाद में|
+हाँ नहीं|हाँ नहीं चाहिए|हाँ मत करो|हाँ और चाहिए|हाँ एक और चाहिए|हाँ दो चाहिए|क्या यह चाहिए|यह चाहिए|कैंसिल कर दो|again|
+why again|again why|again?|confirm again|do i confirm again|dobara|phir se|phir se dikhao|haan phir se dikhao|
+haan dobara dikhao|haan dobara batao|yes again show me the bill|yes show again|is it confirmed|order confirm hai kya|
+ho gaya|what is the total|kitna hua|kab aayega|is it veg|what if i say yes|should i say yes|haan bolu kya|
+kya haan bolna hai|why|kyu|haan batao|haan bolo|haan kya|yes what|yes if it's veg|yes but|yes but make it two|yes at 8|
+yes after 10 minutes|yes and a coke|yes 2|yes two plates|yes just one|yes the first one|yes remove the coke|
+yes empty my cart|yes something else|yes i'm allergic to peanuts|haan lekin|haan aur ek coke|haan do|haan ek|
+haan do kar do|haan 10 minute baad|haan kal|haan office bhejo|haan mujhe peanut allergy hai|हाँ लेकिन|हाँ और एक कोक|
+हाँ दो प्लेट|order it for two|order it tomorrow|place the order at 8|confirm the address|go ahead and add fries|
+send it to office|kal kar do|10 minute baad kar do|2 kar do|office bhej do|my wife said yes|he said yes|
+biwi ne haan bola|mummy ne kaha theek hai|you said yes|genie say yes|abhi do kar do|jaldi ek coke|abhi ek coke bhejo|
+jaldi batao|abhi batao|yesterday|yes 👎|yes 🙄|👍 no|ha ha yes|arre haan bolo|toh haan bolu|haan toh kya|
+actually yes but later|sorry yes but no onion"""
+
+
+def test_a_bill_is_ordered_by_a_yes_and_by_nothing_else():
+    assert not [said for said in NOT_A_YES.replace("\n", "").split("|") if policy.is_yes(to_latin(said))]
+    assert not [said for said in A_YES.replace("\n", "").split("|") if not policy.is_yes(to_latin(said)) or policy.is_no(to_latin(said))]
+
+
+@pytest.mark.parametrize("said", ["cancel kr do", "cancel this one", "just cancel it", "yeh cancel kar do", "radd kar do", "cancel ho sakta hai kya"])
+def test_cancelling_a_bill_leaves_the_dinner_on_its_way_alone(sessions, said):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    cid, _ = run(sessions, ScriptedModel([]), "show my bill")
+    run(sessions, ScriptedModel([]), "yes", cid)
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    run(sessions, ScriptedModel([]), "show my bill", cid)
+    run(sessions, ScriptedModel([Reply(text="Tell me to cancel it.")]), said, cid)
+    with sessions() as db:
+        assert [order.cancelled_at for order in db.query(Order)] == [None]
+
+
+@pytest.mark.parametrize("said", ["yes 1", "yes the first one", "haan 1"])
+def test_picking_what_is_on_the_bill_adds_no_second_plate(sessions, said):
+    cid, _ = run(sessions, ScriptedModel([Reply(tool="show_dishes", arguments={"dish_ids": ["D0001"]})]), "mysore masala dosa")
+    run(sessions, ScriptedModel([]), "the first one", cid)
+    run(sessions, ScriptedModel([]), said, cid)
+    with sessions() as db:
+        assert [line.quantity for line in db.query(CartItem)] == [1]
+
+
+# A conversation around a bill, message by message
+
+CANCELS = """cancel my order|cancel my biryani order|mera order cancel kar do|can you cancel my order?|late ho gaya cancel kar do|cancel kar do na|
+cancel it|cancel|cancel karna hai|please cancel|bahut late hai cancel karo yaar|i want to cancel|cancel kar dijiye|cancel kr do|कैंसिल कर दो"""
+CANCELS_NOTHING = """what happens if I cancel?|cancel mat karo|how do I cancel|cancel na karo|order cancel na karna|kya order cancel ho sakta hai|
+order cancel kar sakte hain kya|cancel kaise karu|cancel karne pe paise katenge kya|did you cancel my order|order cancel ho gaya kya|
+cancel ho gaya|where is the cancel button|can i cancel it|agar cancel karu to paise wapas milenge|cancel ho sakta hai kya"""
+
+
+def test_only_an_instruction_cancels():
+    assert not [said for said in CANCELS.replace("\n", "").split("|") if not policy.wants_cancel(to_latin(said))]
+    assert not [said for said in CANCELS_NOTHING.replace("\n", "").split("|") if policy.wants_cancel(to_latin(said))]
+
+
+class NoModel:
+    def generate(self, *_):
+        raise ModelUnavailable
+
+
+def talk(sessions, *messages):
+    """Each message is a text, or a text with what the model answers to it. Returns the cart after each and the last events."""
+    cid, carts, events = None, [], []
+    for message in messages:
+        said, *script = message if isinstance(message, tuple) else (message,)
+        cid, events = run(sessions, ScriptedModel(script) if script else NoModel(), said, cid)
+        with sessions() as db:
+            carts.append({line.dish_id: line.quantity for line in db.query(CartItem)})
+    return carts, events
+
+
+OTHER = "D2118"  # The second masala dosa on the list comes from another restaurant.
+
+
+@pytest.mark.parametrize("said, empties", [
+    ("ok", True), ("haan", True), ("empty it", True), ("yes empty it", True), ("haan khaali kar do", True), ("हाँ", True),
+    ("hmm", False), ("accha", False), ("nice", False), ("no", False), ("make it 2", False), ("yes make it 2", False), ("later", False),
+])
+def test_a_cart_is_thrown_away_only_by_a_clear_yes(sessions, said, empties):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    carts, _ = talk(sessions, "masala dosa", "the second one", said)
+    assert carts[1] == {"D0001": 1} and (carts[2] == {OTHER: 1}) == empties and (carts[2] == {"D0001": 1}) != empties
+
+
+def test_a_question_in_between_does_not_turn_the_yes_into_an_order(sessions):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    carts, events = talk(sessions, "masala dosa", "the second one", ("is it spicy", Reply(text="Quite mild.")), "yes")
+    assert carts[-1] == {"D0001": 1} and "instead?" in json.dumps(events)
+    assert talk(sessions, "masala dosa", "the second one", ("is it spicy", Reply(text="Quite mild.")), "yes", "yes")[0][-1] == {OTHER: 1}
+
+
+def test_the_same_no_twice_cancels_no_earlier_order(sessions):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    talk(sessions, "show my bill", "yes")
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    talk(sessions, "show my bill", "cancel", "cancel it")
+    with sessions() as db:
+        assert [order.cancelled_at for order in db.query(Order)] == [None]
+
+
+@pytest.mark.parametrize("said, left", [
+    ("dosa ko hata do", {"D0004"}), ("cart se dosa hata do", {"D0004"}), ("bhai dosa hata do", {"D0004"}), ("dosa wala hata do", {"D0004"}),
+    ("डोसा को हटा दो", {"D0004"}), ("remove the dosa yaar", {"D0004"}), ("sab hata do", set()), ("poora cart hata do", set()), ("सब हटा दो", set()),
+])
+def test_taking_a_dish_out_the_way_people_say_it(sessions, said, left):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+        add_to_cart(db, 1, "D0004")
+    assert set(talk(sessions, "show my bill", said)[0][-1]) == left
+
+
+@pytest.mark.parametrize("said, plates", [("sirf 2 kar do", 2), ("2 plate chahiye", 2), ("3 hi chahiye", 3), ("haan 3 kar do na", 3), ("no 2 kar do", 2)])
+def test_changing_the_number_under_a_bill(sessions, said, plates):
+    with sessions.begin() as db:
+        add_to_cart(db, 1, "D0001")
+    assert talk(sessions, "show my bill", said)[0][-1] == {"D0001": plates}
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("I left the raita out. Is that okay?", "I left the raita out."),
+    ("This dosa contains peanuts, is that okay with you?", "This dosa contains peanuts, is that okay with you?"),
+    ("Gulab jamun comes from another restaurant, shall I look for one there?", "Gulab jamun comes from another restaurant."),
+    ("Here is your bill. Shall I place it?", ""),
+])
+def test_what_stays_above_a_bill(text, kept):
+    assert policy.beside_the_bill(text) == kept

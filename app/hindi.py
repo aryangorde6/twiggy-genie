@@ -11,6 +11,11 @@ import unicodedata
 _WORDS = """
 haan: हाँ
 haanji: हाँजी
+yes: यस
+ok: ओके
+book: बुक
+yaar: यार
+accha: अच्छा
 ji: जी
 theek: ठीक
 hai: है हैं

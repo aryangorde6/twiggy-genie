@@ -7,6 +7,7 @@ import re
 
 from app.agent import policy
 from app.guardrails import normalize_allergens, only_allergens, words
+from app.services.phrases import DISH_NAMES
 from app.services.search import kinds
 
 NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ek": 1, "do": 2, "teen": 3}
@@ -16,9 +17,9 @@ _NAME = r"([\w ()'-]+?)"
 _QUANTITY = re.compile(r"(?:(?:ok|okay|yes|yeah|yep|haan|no|but|actually|please|hmm|oh|wait|sorry|and|then|now|can you|"
                        rf"could you|just)[ ,.!]+)*make (?:it|that) {_HOW_MANY}(?: please)?")
 # "Do kar do", make it two. Only under a bill: under a list "2 kar do" is the second dish.
-_PLATES = re.compile(rf"(?:(?:ok|okay|yes|haan|ha|ji|no|nahi|nhi|arre|bhai)[ ,.!]+)*(?:(?:isko|isse|ise|usko) )?"
-                     rf"{_HOW_MANY}(?: plates?)? kar ?(?:do|dena|dijiye)(?: please| ji| bhai| yaar)?")
-_THINKING = re.compile(r"\b(?:hmm+|nice|good|cool|great|perfect|done)\b")
+_PLATES = re.compile(rf"(?:(?:ok|okay|yes|haan|ha|ji|no|nahi|nhi|arre|bhai|please|sirf|only|just)[ ,.!]+)*(?:(?:isko|isse|ise|usko) )?(?=\d|.* kar ?d){_HOW_MANY}"
+                     r"(?: plates?)?(?: kar ?(?:do|dena|dijiye)|(?: hi)? chahiye)?(?: please| ji| bhai| yaar| na)*")
+_THINKING = re.compile(r"\b(?:hmm+|nice|good|cool|great|perfect|done|ac+h+a+)\b")
 _INSTEAD = re.compile(r"\b(?:swap|replac\w*|instead|something else|badal\w*|ki jagah)\b", re.I)
 _REMOVE = (
     re.compile(rf"(?:please )?(?:remove|delete|take out|drop) (?:the |my )?{_NAME}(?: from (?:my |the )?(?:cart|order))?(?: please)?"),
@@ -28,12 +29,13 @@ _MILDER = re.compile(rf"(?:swap|replace|change) (?:the |my )?{_NAME} (?:for|with
                      r"(?:less spicy|milder|mild|not (?:so |too |that )?spicy)")
 _SWAP = re.compile(rf"(?:swap|replace) (?:the |my )?((?:(?!\b(?:for|with|by)\b)[\w ()'-])+)")
 # "Remove the second one" and "the spicy one" need someone who knows the list, so the model takes them.
-_POINTS = re.compile(r"\b(?:it|this|that|these|those|them|one|ones|first|second|third|last|other|everything|all|"
-                     r"spicy|cheap\w*|expensive|costl\w*|friend\w*|allerg\w*|and|aur|both)\b")
+_MENU = {word for name in DISH_NAMES for word in name}
+_AROUND = re.compile(r"\b(?:cart (?:se|mein|me)|ko|bhi|wal[aei]|haan|ok|arre|bhai|yaar|bro|please|pls|plz|ji|now|thanks)\b")
 _EMPTY = re.compile(
-    r"(?:please |ok(?:ay)? )*(?:(?:empty|clear|reset) (?:it|(?:my |the )?(?:whole )?cart)(?: out)?|"
+    r"(?:please |ok(?:ay)? |yes |haan )*(?:(?:empty|clear|reset) (?:it|(?:my |the )?(?:whole )?cart)(?: out)?|"
     r"(?:remove|delete|clear) (?:everything|all(?: of (?:it|them))?)(?: from (?:my |the )?cart)?|"
-    r"(?:cart )?(?:khaali|khali|saaf) kar(?: ?do| ?dijiye|o)(?: cart)?)(?: please| ji| bhai| yaar)*")
+    r"(?:cart )?(?:khaali|khali|saaf) kar(?: ?do| ?dijiye|o)(?: cart)?|"
+    r"(?:sab(?: kuch)?|sabhi|(?:poo?ra )?cart) hata (?:do|dena|dijiye))(?: please| ji| bhai| yaar)*")
 _TOGETHER = re.compile(r"\bgroup order|\border(?:ing)? (?:together|with (?:my |some |the )?(?:friends|colleagues|"
                        r"family|team|roommates|flatmates))\b|\b(?:doston?|friends) ke sa{1,2}th order\b")
 _USUAL = re.compile(r"\b(?:my|the) usual\b|^usual\b|\bsame (?:as last time|order again)\b|"
@@ -52,13 +54,14 @@ class Shortcuts:
 
     def _decline(self):
         """A plain no to the bill. The cart stays, because they may only want to change it."""
+        self.details["declined"] = True
         cart = yield from self.tool("view_cart")
         held = listed(cart.get("items", []))
         if self.hindi:
-            text = "Theek hai, kuch order nahi hua." + (f" Cart mein abhi {held} hai." if held else "")
+            text = "Theek hai, yeh order nahi kiya." + (f" Cart mein abhi {held} hai." if held else "")
             yield from self.say(f"{text} Jo badalna ho, bata dijiye.")
         else:
-            text = "Okay, nothing is ordered." + (f" Your cart still has {held}." if held else "")
+            text = "Okay, I won’t order this." + (f" Your cart still has {held}." if held else "")
             yield from self.say(f"{text} Tell me what to change, or say \"empty my cart\".")
         return True
 
@@ -79,9 +82,10 @@ class Shortcuts:
         if not chosen:
             return False
         before = self.turn.history[-1] if self.turn.history else {"text": "", "details": None}
-        if options and "?" in before["text"] and not (before["details"] or {}).get("options"):
+        shown = before["details"] or {}
+        if options and not shown.get("options") and ("?" in before["text"] or shown.keys() & {"declined", "order_status"}):
             return False  # "3" answers "how many people?". It is not the third dish of an older list.
-        if options and self._cart()["items"] and _INSTEAD.search(" ".join(m["text"] for m in self.turn.history[-2:])):
+        if options and self._cart()["items"] and _INSTEAD.search(" ".join(m["text"] for m in self.turn.history[-4:])):
             return False  # They choose what comes instead of a dish in the cart, so that one has to go.
         if not options:
             last = self.turn.history[-1] if self.turn.history else {"text": "?", "details": None}
@@ -98,23 +102,30 @@ class Shortcuts:
                                 f"My last list had only {names}. Is it one of these, or something else?")
             return True
         dish = options[chosen[0] - 1]
+        if self.turn.previous_preview and chosen[1] is None and any(
+                line["dish_id"] == dish["id"] and not line["person"] for line in self._cart()["items"]):
+            return (yield from self._bill())  # "Yes, the first one", and it is on the bill already.
         return (yield from self.fill_cart([{**dish, "quantity": chosen[1] or dish.get("quantity", 1)}]))
 
     def fill_cart(self, dishes: list[dict]):
         """Add these to the cart and show the bill. A cart from another kitchen is a question first."""
+        missing = []
         for n, dish in enumerate(dishes):
             added = yield from self.tool("add_to_cart", dish_id=dish["id"], quantity=dish["quantity"])
             if "error" in added:
                 if n == 0 and added["error"]["code"] == "DIFFERENT_RESTAURANT":
                     yield from self._ask_to_replace(dishes)
-                else:
-                    yield from self.say(added["error"]["message"])
-                return True
-        yield from self.show_preview((yield from self.tool("preview_order")))
+                    return True
+                missing.append(added["error"]["message"])
+        if len(missing) == len(dishes):
+            yield from self.say(missing[0])
+        else:
+            yield from self.show_preview((yield from self.tool("preview_order")), lead="".join(f"{why} " for why in missing))
         return True
 
     def _ask_to_replace(self, dishes: list[dict]):
         """One order comes from one kitchen. Only the shopper may throw away what is in the cart."""
+        dishes = [dish for dish in dishes if dish.get("restaurant_name") == dishes[0].get("restaurant_name")]
         cart = yield from self.tool("view_cart")
         old, new = listed([item for item in cart["items"] if not item["person"]]), listed(dishes)
         place = dishes[0].get("restaurant_name")
@@ -123,6 +134,8 @@ class Shortcuts:
         if self.hindi:
             text = (f"Cart mein {cart['restaurant_name']} se {old or 'doston ki dishes'} hai, aur ek order ek hi restaurant se "
                     f"aata hai. Cart khaali karke {new}{f' ({place})' if place else ''} daal doon?")
+            if friends:
+                text += " Isse doston ki dishes bhi hat jayengi aur aapka group order khatam ho jayega."
         else:
             text = (f"Your cart has {old or 'your friends’ dishes'} from {cart['restaurant_name']}, and one order comes from "
                     f"one restaurant. Shall I empty it and take {new}{f' from {place}' if place else ''} instead?")
@@ -136,7 +149,12 @@ class Shortcuts:
         dishes = (last.get("details") or {}).get("replace")
         message = self.turn.message
         # "Ok" agrees. "Hmm" and "nice" may only be thinking aloud, and an emptied cart can't be brought back.
-        agrees = policy.is_yes(message) or policy.is_weak_yes(message) and not _THINKING.search(message.casefold())
+        agrees = (policy.is_yes(message) or policy.is_weak_yes(message) and not _THINKING.search(message.casefold())
+                  or _EMPTY.fullmatch(message.casefold().strip(" .!")))
+        if agrees and not dishes and (asked := next((m["details"]["replace"] for m in self.turn.history[-3:-2]
+                                                     if (m["details"] or {}).get("replace")), None)):
+            yield from self._ask_to_replace(asked)
+            return True
         if not dishes or not agrees:
             return False
         cleared = yield from self.tool("clear_cart")
@@ -148,10 +166,13 @@ class Shortcuts:
     def _edit(self):
         """Unambiguous edits can use the current cart without inferring dish ids."""
         message = self.turn.message.casefold().strip(" .!?")
-        quantity = _QUANTITY.fullmatch(message) or (self.turn.previous_preview and _PLATES.fullmatch(message))
+        before = (self.turn.history[-1]["details"] or {}) if self.turn.history else {}
+        quantity = _QUANTITY.fullmatch(message) or ((self.turn.previous_preview or "declined" in before) and _PLATES.fullmatch(message))
+        if quantity and "replace" in before:
+            return False  # Two of the dish in the question, not of the one that would go.
         remove = next(filter(None, (pattern.fullmatch(message) for pattern in _REMOVE)), None)
         milder, swap = _MILDER.fullmatch(message), _SWAP.fullmatch(message)
-        target = "" if quantity else next((match[1].strip() for match in (remove, milder, swap) if match), "")
+        target = "" if quantity else next((" ".join(_AROUND.sub(" ", match[1]).split()) for match in (remove, milder, swap) if match), "")
         if not (quantity or target) or "allerg" in message:
             return False
         cart = yield from self.tool("view_cart")
@@ -169,20 +190,20 @@ class Shortcuts:
                 question = f"{quantity[1].capitalize()} of what?"
             yield from self.say(question)
             return True
-        if target in ("it", "this", "that") and len(own) == 1:
+        if target in ("it", "this", "that", "isko", "ise", "isse", "usko", "yeh", "ye", "woh", "wo") and len(own) == 1:
             target = own[0]["name"].casefold()
         called = set(words(target))
-        items = [item for item in own if target in item["name"].casefold() or called and called <= set(words(item["name"]))]
+        items = own if quantity else [item for item in own if called and called <= set(words(item["name"]))]
         theirs = next((item["person"] for item in cart["items"] if item["person"] and target
                        and target in item["name"].casefold()), None)
         if not items and theirs:
             yield from self.say(f"{theirs} picked that one, so only {theirs} can change it. "
                                 f"In your cart you can take {theirs} off the order.")
             return True
-        if not items and (_POINTS.search(target) or re.search(r"\d", target)):
-            return False
         if not items and only_allergens(target) and (yield from self._made_with(target, own)):
             return True
+        if not items and not called <= _MENU:
+            return False
         if swap and not milder and len(items) == 1:
             self.asked = True
             yield from self.say(f"What would you like instead of the {items[0]['name']}?")

@@ -26,7 +26,7 @@ def _amount(message: str) -> int:
 def _picked(message: str, options: list[dict]) -> tuple[dict, int] | None:
     """"add 2", "the second one" or the name of a dish that was just listed."""
     text = " ".join(re.sub(r"[.,!]", " ", message.casefold()).split())
-    position = next((n for word, n in _ORDINALS.items() if re.search(rf"\b{word}\b", text)), None)
+    position = next((n for word, n in _ORDINALS.items() if re.search(rf"\bthe {word}\b|\b{word} (?:one|option|dish|wal[aei])\b|^{word}$", text)), None)
     if position is None:
         match = re.fullmatch(r"(?:please )?(?:add|order|get|take|pick|option|number|no)?\s*"
                              r"(?:option |number |no )?(\d)(?: please| dedo| chahiye)?", text)

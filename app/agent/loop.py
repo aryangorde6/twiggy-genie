@@ -495,9 +495,12 @@ class Genie(Shortcuts):
                 lead = "Pakka karne ke liye: " if self.hindi else "Just to be sure. "
                 yield from self.show_preview((yield from self.tool("preview_order")), lead=lead)
                 return
-            if policy.is_no(self.turn.message):
+            if policy.is_no(self.turn.message) or policy.cancels_the_bill(self.turn.message):
                 yield from self._decline()
                 return
+        elif policy.is_no(self.turn.message) and self.turn.history and "declined" in (self.turn.history[-1]["details"] or {}):
+            yield from self._decline()  # The same no twice. "Cancel it" is not about an older order.
+            return
         if (yield from self._replace()):
             return
 

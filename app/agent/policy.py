@@ -3,19 +3,25 @@
 import re
 from collections.abc import Iterable
 
-_YES = (r"yes+|yeah|yep|yup|yess?ir|yse|ya|y|confirm(?:ed)?|haa*n?|haanji|hanji|ha ji|"
+_YES = (r"yes+|yeah|yea|yep|yup|yess?ir|yse|ya|y|confirm(?:ed)?|haa*n?|haanji|hanji|ha ji|"
         r"place (?:it|(?:the |my )?order)|order (?:it|kar ?do|karo|place kar ?do|now)|go ahead|proceed|do it|"
-        r"let s do it|go for it|book it|send it|kar ?do|kar dijiye|(?:confirm|place|book) (?:karo|kar ?do)|"
+        r"let ?s do it|go for it|book it|send it|kar ?do|kar dijiye|(?:confirm|place|book) (?:karo|kar ?do)|"
         r"mang(?:a|wa) (?:do|lo)|bhej do|theek hai|thik hai|हाँ|हां|ठीक है|कर दो|yes order|"
-        r"(?:confirm|place|book) (?:my|this) order|please order|kar de|kr ?do")
+        r"(?:confirm|place|book) (?:my|this) order|please order|kar de|kr ?do|i confirm|"
+        r"(?:haan|han|ha) (?:(?:mujhe|yeh?|yah|yahi|ab bhi|abhi bhi|order) )*(?:chahiye|karna hai)|"
+        r"(?:yes|haan) (?:again|dobara|(?:ph|f)ir se)|(?:again|dobara|(?:ph|f)ir se) (?:yes|haan)")
 # "Kar do na" asks nicely. "Confirm na karo" means don't.
-_POLITE = (r"please|pls|plz|oh|sir|ji|bhai|yaar|bro|thanks|thank you|thx|now|the|order|it|na(?! kar)|karo|pakka|bilkul|जी|"
+# These may stand beside a yes. Alone they are not one: "I want it" may still be about the list above.
+_POLITE = (r"i do|i want (?:it|this)|boss|madam|genie|bhaiya|arre|jaldi(?: se)?|definitely|of course|"
+           r"please|pls|plz|oh|sir|ji|bhai|yaar|bro|thanks|thank you|thx|now|the|order|it|na(?! kar)|karo|pakka|bilkul|जी|"
            r"ok(?:ay)?|sure|great|perfect|cool|fine|alright|accha|acha|chalo|correct|absolutely|"
-           r"that s (?:it|all|right|correct|fine)|that works|works for me|(?:all|looks|sounds) (?:good|right|fine)")
+           r"that ?s (?:it|all|right|correct|fine)|that works|works for me|(?:all|looks|sounds) (?:good|right|fine)")
 _PLAIN_YES = re.compile(rf"(?:(?:{_POLITE}) )*(?:{_YES})(?: (?:{_YES}|{_POLITE}))*")
 # Made of yes words, and still not a yes. "Na" is friendly only at the end ("kar do na"). Anywhere else it means
-# don't ("na confirm karo"). "Haan ya na" asks yes or no, "ha ha" laughs, and "y now" wants to know why.
-_NOT_A_YES = re.compile(r"\bna\b(?!(?: (?:please|pls|plz|ji|bhai|yaar|bro|sir))*$)|\S ya\b|^ya (?:na|ha)|\bhaa? haa?\b|^y .")
+# don't ("na confirm karo"). "Haan ya na" asks yes or no, "ha ha" laughs, and "y now" and "bro y" want to know why.
+# "Theek hai na" and "confirm na" ask whether it is all right.
+_NOT_A_YES = re.compile(r"\bna\b(?!(?: (?:please|pls|plz|ji|bhai|yaar|bro|sir))*$)|\S ya\b|^ya (?:na|ha)|\bhaa? haa?\b|^y .|\S y\b|"
+                        r"\b(?:(?:theek|thik) hai|confirm(?:ed)?) na\b")
 # Friendly noises that are not worth spending money on. Genie shows the preview again.
 _WEAK_YES = re.compile(
     r"(?:ok(?:ay)?|k|sure|fine|cool|great|perfect|nice|good|alright|hmm+|accha|acha|done|"
@@ -45,7 +51,7 @@ def _is_only(pattern: re.Pattern, said: str) -> bool:
 
 def is_yes(text: str) -> bool:
     """Only yes and place-the-order words. An edit, a condition or a question is a no."""
-    said = " ".join(re.sub(r"[👍👌❤️]", " ", _plain(text)).split())
+    said = " ".join(re.sub(r"[👍👌❤️😀😄😁😂🤣😅😍🥰🤤🔥✅💯🎉🏻-🏿]|:-?\)", " ", _plain(text)).split())
     return _is_only(_PLAIN_YES, said) and not _NOT_A_YES.search(said) and not is_no(text)
 
 
@@ -55,7 +61,7 @@ def is_unsure(text: str) -> bool:
     return _is_only(_PLAIN_YES, said) and bool(_NOT_A_YES.search(said)) and not is_no(text)
 
 
-_NOT_NOW = (r"no+|nope|nah|na|nahi+|nhi|nahin|cancel|cancel (?:it|this|that)|stop|wait|hold on|hang on|ruko?|ruk ja(?:o)?|"
+_NOT_NOW = (r"no+|nope|nah|(?<!karo )(?<!order it )na|nahi+|nhi|nahin|cancel|cancel (?:it|this|that)|stop|wait|hold on|hang on|ruko?|ruk ja(?:o)?|"
             r"not (?:now|yet|this|that|today)|never ?mind|leave it|forget it|rehne do|mat (?:karo|karna|bhejo)|"
             r"(?:do not|don ?t|dont) (?:order|place|confirm|do|send)(?: (?:it|this|that|anything|the order|yet|now))*|"
             r"(?:order )?mat karo|(?:(?:order|confirm|place|book) ){1,2}(?:na|mat|nahi) kar(?:o|na|iye|en)|"
@@ -204,21 +210,29 @@ def asks_for_yes(text: str) -> bool:
     return any(map(_asks_for_yes, _sentences(text)))
 
 
-_ASKS = re.compile(r"\s*(?:would|shall|should|do|does|can|could|may|which|what|how|want|is|are|or|kya)\b", re.I)
+_ASKS = re.compile(r"[\s,;–—-]*\b(?:(?:so|and|but|or) )?(?:would you|shall (?:i|we)|should (?:i|we)|do you|did you|are you|is (?:that|this|it)|"
+                   r"can (?:i|you)|could (?:i|you)|may i|which|what|how (?:about|many|much)|want|kya|chalega|theek hai|(?:ok(?:ay)?|right|sure)(?=\?))\b", re.I)
+_ALLERGEN = re.compile(r"\b(?:allerg\w*|peanuts?|nuts?|cashews?|dairy|milk|lactose|gluten|wheat|soya?|eggs?|shellfish|prawns?|"
+                       r"moongfali|mungfali|moongphali|doodh|anda|kaju)\b|एलर्जी|मूंगफली|दूध|अंडा", re.I)
+_NEWS = re.compile(r"\b(?:left (?:\w+ ){0,3}out|(?:another|different) (?:restaurant|place)|doosre restaurant|could(?:n.t| not) (?:add|find|get)|schedul\w*|profile page)\b", re.I)
 
 
 def _statement(part: str) -> str:
     """Under a bill there is one question, and a yes answers it. A second one would get the same yes."""
-    if not part.rstrip().endswith("?"):
+    if not part.rstrip().endswith("?") or _ALLERGEN.search(part):
         return part
-    head = part.rpartition(",")[0]
-    return f"{head}." if head and not _ASKS.match(head) else ""
+    asks = _ASKS.search(part)
+    head = part[:asks.start()] if asks else part.rpartition(",")[0]
+    return f"{head}." if head else ""
 
 
 def beside_the_bill(text: str) -> str:
     """What the text says that the bill under it does not."""
+    def news(part):
+        return "₹" not in part and (_ALLERGEN.search(part) or _NEWS.search(part))
+
     return " ".join(said for part in _sentences(text)
-                    if not (_asks_for_yes(part) or _ON_THE_BILL.search(part) or claims_placement(part))
+                    if not (claims_placement(part) or not news(part) and (_asks_for_yes(part) or _ON_THE_BILL.search(part)))
                     and (said := _statement(part)))
 
 
@@ -340,9 +354,18 @@ def asks_status(message: str) -> bool:
                           text) and re.search(r"\b(?:order|food|delivery|khana|it|status|track)\b", text))
 
 
+_OLDER = re.compile(r"\b(?:my|mera|meri|last|previous|earlier|old|older|first|pehl[aei]|puran[aei])\b")
+
+
+def cancels_the_bill(message: str) -> bool:
+    """"Cancel it" under an open bill means the bill, not the dinner that is already on its way."""
+    return wants_cancel(message) and not _OLDER.search(message.casefold())
+
+
 def wants_cancel(message: str) -> bool:
     """An instruction to cancel. Negations and questions about cancelling do not count."""
     text = message.casefold().replace("’", "'")
     return bool(re.search(r"\b(?:cancel|radd)\b", text)) and not re.search(
-        r"\b(?:not|never|don't|dont|mat|nahi|nhi|can i|could i|may i|should i|what|how|if|when|why|"
-        r"am i|is it|possible|policy|fee|charges?|allowed)\b", text)
+        r"\b(?:not|never|don't|dont|mat|nahin?|nhi|nai|na (?:kar\w*|ho\w*)|can i|could i|may i|should i|what|how|if|when|why|"
+        r"am i|is it|is there|where is|who can|will it|did|does|do you|kaise|agar|sakt[aei]|hoga|jayega|cancel (?:ho )?(?:gaya|hua)|"
+        r"cancel (?:button|option|later)|possible|policy|fee|charges?|allowed)\b|^kya\b|\bcancel\b.*\bkya\b", text)
