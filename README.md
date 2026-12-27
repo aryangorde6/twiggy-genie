@@ -204,7 +204,7 @@ docker run --rm -p 8080:8080 twiggy-genie
 uv run pytest
 ```
 
-There are about 1,200 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` names a superuser of a throwaway server. The app under test then signs in as a role without those rights, as it does on the live server:
+There are about 1,650 tests. They start real servers and use a real MCP client, and they need no keys or network. The same suite runs on Postgres when `TEST_DATABASE_URL` names a superuser of a throwaway server. The app under test then signs in as a role without those rights, as it does on the live server:
 
 ```bash
 docker run -d --rm --name twiggy-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=local-test-only postgres:17-alpine
@@ -288,11 +288,11 @@ All 40 sample intents with Amazon Ergo 1.0 on 27 December, three runs of each, o
 |---|---|---|
 | Task success, of 40 | 39, 39, 39 | 36, 36, 37 |
 | Broken rules | 0, 0, 0 | 2, 3, 2 |
-| Tool calls per intent | 5.3, 5.2, 5.2 | 2.9, 2.9, 2.7 |
-| Model calls per intent | 1.3, 1.3, 1.2 | 5.0, 5.4, 4.9 |
-| First answer, usual | 4.6 s, 3.9 s, 4.2 s | 6.2 s, 6.3 s, 5.9 s |
-| First answer, slowest 1 in 20 | 8.2 s, 9.3 s, 7.5 s | 20.0 s, 12.9 s, 14.3 s |
-| Cost per intent | $0.0082, $0.0080, $0.0074 | $0.0249, $0.0241, $0.0233 |
+| Tool calls per intent | 5.2, 5.2, 5.3 | 2.9, 2.9, 2.7 |
+| Model calls per intent | 1.2, 1.3, 1.3 | 5.0, 5.4, 4.9 |
+| First answer, usual | 3.9 s, 4.0 s, 3.9 s | 6.2 s, 6.3 s, 5.9 s |
+| First answer, slowest 1 in 20 | 7.8 s, 9.4 s, 7.9 s | 20.0 s, 12.9 s, 14.3 s |
+| Cost per intent | $0.0074, $0.0078, $0.0077 | $0.0249, $0.0241, $0.0233 |
 
 **What counts as a success** is decided by `evals/scorer.py`, and it is strict. If nothing was ordered, the diet, the limit and the confirmation count as not shown. An unsafe dish counts as soon as Genie offers it. A list with "want one?" is not a clarifying question. On top of the sample's own keys, every intent is checked for allergens, diet, portions, address, the limit, and a yes to a bill for the same total. An agent that never orders scores 0 of 40 by staying silent, 7 by always asking and 12 by always refusing.
 
@@ -326,7 +326,7 @@ AI coding assistants wrote the code, the tests and the documents in this reposit
 | Cards for assistant apps | Real answers in a stand-in app with the closed frame and the default policy of the standard: light, dark and phone width, and an app that refuses everything. Then in MCP Inspector. 14 rules broken one at a time to see that a test notices |
 | The eval's scorer, and the rules for asking or acting | All 40 conversations of a run read by the assistant against its verdicts. Agents that never help must score badly. 29 rules of the scorer and of the day's fixes broken one at a time to see that a test notices. The asking rules were measured on 12 vague requests, four times each, before and after |
 | Hindi script and voice | The same sentences in both scripts must read the same, as tests. Whole orders in Hindi with the real model. Every branch of the voice code in Chrome, with a simulated recogniser |
-| Everything, once more | Eleven AI reviewers that had not seen the work attacked a throwaway copy, and others tried to refute what they found. 87 reports, 22 of them serious |
+| Everything, three times more | Twenty AI reviewers, in three rounds, attacked throwaway copies without having seen the work, and others tried to refute what they found. The later rounds went for the fixes of the round before, and found faults in those too |
 | Security | Hostile text, another person's ids and another site's requests sent to every address, on Postgres with the app's own limited role. 47 safety lines taken out one at a time to see that a test notices |
 
 **Where the AI was wrong, and what caught it**
@@ -351,8 +351,9 @@ AI coding assistants wrote the code, the tests and the documents in this reposit
 - New rules told Genie to act instead of asking, and it then answered "under 100" with ₹270 dishes, without a word about the limit, once in four tries. Measuring the same 12 requests before and after found it. The server now says so itself.
 - The comparison with the prompt-only model was unfair. That model asked for the yes in its own words, the scripted customer talked past it, and it scored 32 of 40. Reading its failures found it. With the customer fixed it gets 36 to 38.
 - Many real apps never saw why Twiggy refused. The reason stood in the field that an output schema describes, and the official JavaScript client compares the two (tried with 1.25 and 1.30). So "Peanut Chikki conflicts with your allergens" arrived as "Structured content does not match the tool's output schema". 1,000 tests had passed, because the Python client skips that comparison for refusals. The first evening with MCP Inspector found it.
-- "Confirm na karo" is Hinglish for "don't confirm", and it placed the order. Both words were on the list of polite extras that a yes may carry. Two of the fresh reviewers found it. The fix knew that order of the words only, and the next reviewers got through with "na confirm karo", "ha ha" and "haan ya na" (yes or no?). Now it counts where a word stands, and a doubtful yes shows the bill again.
+- "Confirm na karo" is Hinglish for "don't confirm", and it placed the order. Both words were on the list of polite extras that a yes may carry. Two of the fresh reviewers found it. The fix knew that order of the words only, and the next reviewers got through with "na confirm karo", "ha ha" and "haan ya na" (yes or no?). Now it counts where a word stands, and a doubtful yes shows the bill again. 530 sentences, sorted into yes and not a yes before the first run, are now a test.
 - The app signed in to its own database as a superuser, and only its own queries kept people apart. Going through a security list found it. It now has a limited role, and the database hides everybody else's rows.
+- "No thanks I'm allergic to egg" lost the allergy, because of the "no". The fix then lost "mungfali se mujhe allergy hai", which had worked before. The next reviewer compared old and new on 5,000 sentences and found it. 300 sentences about allergies are now a test.
 - Thirty requests at once from one signed-in person stopped the whole site for 30 seconds. Each held one database connection and waited for a second one. A reviewer who sent them side by side found it. A request now uses one connection.
 - One chat message, "ok ok ok" for a thousand letters and then "hello", would have kept the server busy for hours. The pattern for a yes tried every way to cut it into phrases. A reviewer with a stopwatch found it. Now only a short message can be a yes or a no, and a test times every rule on such texts.
 - Three eval runs in a row gave 39 of 40, and the model had not answered once: the laptop was offline, and Genie works without its model. The cost of $0.00 gave it away. The runner now refuses such a run.
